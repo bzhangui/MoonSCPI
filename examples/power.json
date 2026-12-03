@@ -1,0 +1,8 @@
+{
+  "name": "5 V rail verification",
+  "expected_idn_prefix": "MoonSCPI,SimPSU,",
+  "steps": [
+    { "kind": "scalar", "name": "rail_voltage", "query": ":MEAS:VOLT?", "unit": "V", "min": 4.9, "max": 5.1 },
+    { "kind": "scalar", "name": "rail_current", "query": ":MEAS:CURR?", "unit": "A", "min": 0.0, "max": 0.5 }
+  ]
+}

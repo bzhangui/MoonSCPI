@@ -1,0 +1,235 @@
+"""Test the native CLI against a byte-level localhost SCPI fixture."""
+
+import argparse
+import csv
+import io
+import json
+import math
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+
+
+ROOT = Path(__file__).resolve().parents[1]
+IDN = b"*IDN?\n"
+SCOPE_ID = b"MoonSCPI,SimScope,0001,1.0\r\n"
+PREAMBLE = b"0,0,5,1,0.001,-0.001,1,0.02,-0.25,100\n"
+SCOPE_FRAME = b"#15" + bytes([100, 125, 155, 90, 105]) + b"\n"
+SCOPE = [(IDN, SCOPE_ID), (b":WAV:PRE?\n", PREAMBLE), (b":WAV:DATA?\n", SCOPE_FRAME)]
+DMM = [(IDN, b"MoonSCPI,SimDMM,0002,1.0\n")] + [
+    (b"READ?\n", raw) for raw in (b"+5.001E+0\r\n", b"4.999\n", b" 5.000 \n")
+]
+POWER = [
+    (IDN, b"MoonSCPI,SimPSU,0003,1.0\n"),
+    (b":MEAS:VOLT?\n", b"4.98\n"),
+    (b":MEAS:CURR?\n", b"0.25\n"),
+]
+
+
+def call(binary, *args, status=0):
+    result = subprocess.run(
+        [str(binary), *map(str, args)], text=True, encoding="utf-8",
+        capture_output=True, timeout=15,
+    )
+    assert result.returncode == status, (args, result.returncode, result.stdout, result.stderr)
+    return result
+
+
+def query(binary, action, plan, exchanges, *, status=0, flags=()):
+    """Check the exact command order and ensure the client closes each session."""
+    failures = []
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        host, port = listener.getsockname()
+
+        def serve():
+            try:
+                conn, _ = listener.accept()
+                with conn, conn.makefile("rb") as commands:
+                    conn.settimeout(5)
+                    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                    for command, reply in exchanges:
+                        observed = commands.readline(512)
+                        assert observed == command, (command, observed)
+                        if reply is None:
+                            # Leave the query unanswered until the client deadline.
+                            continue
+                        for fragment in (reply[:1], reply[1:3], reply[3:]):
+                            if fragment:
+                                conn.sendall(fragment)
+                                time.sleep(0.003)
+                    if action == "truncate":
+                        conn.shutdown(socket.SHUT_WR)
+                    assert commands.read(1) == b"", "client sent a command after the expected sequence"
+            except Exception as exc:
+                failures.append(exc)
+
+        worker = threading.Thread(target=serve, daemon=True)
+        worker.start()
+        try:
+            return call(binary, "run" if action == "truncate" else action, plan,
+                        host, port, *flags, status=status)
+        finally:
+            worker.join(timeout=7)
+            assert not worker.is_alive(), "fixture session did not close"
+            if failures:
+                raise failures[0]
+
+
+def verify_readings(report, values, times=None):
+    assert report["status"] == 0 and report["failure"] is None
+    rows = report["readings"]
+    assert len(rows) == len(values)
+    for index, (row, value) in enumerate(zip(rows, values)):
+        assert math.isclose(row["value"], value, abs_tol=1e-12), row
+        assert row["passed"] is True
+        if times is None:
+            assert row["seconds"] is None
+        else:
+            assert math.isclose(row["seconds"], times[index], abs_tol=1e-12), row
+
+
+def check_scenarios(binary, artifacts):
+    for name, exchange, values, times in [
+        ("scope", SCOPE, [-0.25, 0.25, 0.85, -0.45, -0.15], [-.002, -.001, 0, .001, .002]),
+        ("dmm", DMM, [5.001, 4.999, 5.0], None),
+        ("power", POWER, [4.98, 0.25], None),
+    ]:
+        plan = ROOT / "examples" / f"{name}.json"
+        assert f"{len(exchange)} queries" in call(binary, "check", plan).stdout
+        online = query(binary, "run", plan, exchange).stdout
+        report = json.loads(online)
+        verify_readings(report, values, times)
+        assert report["identity"] == exchange[0][1].decode().strip()
+        capture = query(binary, "capture", plan, exchange).stdout
+        recorded = json.loads(capture)
+        assert recorded["format"] == "moonscpi-trace-v1" and recorded["failure"] is None
+        wire = [(item["query"], bytes.fromhex(item["wire_hex"])) for item in recorded["exchanges"]]
+        assert wire == [(command.decode().strip(), raw) for command, raw in exchange]
+        trace = artifacts / f"{name}.trace.json"
+        trace.write_text(capture, encoding="utf-8")
+        assert call(binary, "replay", plan, trace).stdout == online
+        sheet = call(binary, "replay", plan, trace, "--csv").stdout
+        rows = list(csv.DictReader(io.StringIO(sheet)))
+        assert len(rows) == len(values)
+        for row, value in zip(rows, values):
+            assert math.isclose(float(row["value"]), value, abs_tol=1e-12)
+            assert row["passed"] == "true"
+        (artifacts / f"{name}.report.json").write_text(online, encoding="utf-8")
+        (artifacts / f"{name}.csv").write_text(sheet, encoding="utf-8")
+        print(f"PASS {name}: TCP report, byte-exact capture, offline replay and CSV")
+
+
+def check_encodings(binary, root):
+    baseline = json.loads((ROOT / "examples" / "scope.json").read_text(encoding="utf-8"))
+    for encoding, fmt, raw, suffix in [
+        ("u8", ">B", [0, 10, 35, 255], b"\n"),
+        ("i8", ">b", [-128, -1, 10, 127], b"\r\n"),
+        ("u16le", "<H", [0, 10, 35000, 65535], b""),
+        ("i16le", "<h", [-32768, -1, 10, 32767], b"\n"),
+        ("u16be", ">H", [0, 35, 35000, 65535], b"\r\n"),
+        ("i16be", ">h", [-32768, -1, 35, 32767], b""),
+    ]:
+        width = struct.calcsize(fmt)
+        payload = b"".join(struct.pack(fmt, n) for n in raw)
+        end = {b"\n": "lf", b"\r\n": "crlf", b"": "none"}[suffix]
+        baseline["steps"][0].update(encoding=encoding, terminator=end, min=-100000, max=100000)
+        plan = root / f"{encoding}.json"
+        plan.write_text(json.dumps(baseline), encoding="utf-8")
+        preamble = f"{width - 1},0,4,1,0.5,1,2,0.25,-1,4\n".encode()
+        frame = b"#1" + str(len(payload)).encode() + payload + suffix
+        exchange = [SCOPE[0], (SCOPE[1][0], preamble), (SCOPE[2][0], frame)]
+        report = json.loads(query(binary, "run", plan, exchange).stdout)
+        verify_readings(report, [n * 0.25 - 2 for n in raw], [0, 0.5, 1, 1.5])
+    print("PASS scope encodings: six layouts, LF/CRLF/no suffix, signed values and embedded control bytes")
+
+
+def check_failures(binary, root):
+    power = ROOT / "examples" / "power.json"
+    scope = ROOT / "examples" / "scope.json"
+    excessive = POWER[:2] + [(POWER[2][0], b"0.80\n")]
+    result = query(binary, "run", power, excessive, status=2, flags=("--csv",))
+    rows = list(csv.DictReader(io.StringIO(result.stdout)))
+    assert [row["passed"] for row in rows] == ["true", "false"]
+    assert [float(row["value"]) for row in rows] == [4.98, 0.8]
+    print("PASS out-of-limit power: CSV retains both values and status is 2")
+
+    mismatch = query(binary, "run", power, [(IDN, SCOPE_ID)], status=1)
+    result = json.loads(mismatch.stdout)
+    assert "identification" in result["failure"] and result["readings"] == []
+    print("PASS identity mismatch: only *IDN? sent")
+
+    truncated = SCOPE[:2] + [(SCOPE[2][0], SCOPE_FRAME[:-2])]
+    report = json.loads(query(binary, "truncate", scope, truncated, status=1).stdout)
+    assert "connection closed" in report["failure"] and not report["readings"]
+    malformed = SCOPE[:2] + [(SCOPE[2][0], b"#14abcd\n")]
+    report = json.loads(query(binary, "run", scope, malformed, status=1).stdout)
+    assert "point counts" in report["failure"] and not report["readings"]
+    print("PASS corrupt waveform: truncated and mismatched response lengths")
+
+    stalled = POWER[:2] + [(POWER[2][0], None)]
+    capture = query(binary, "capture", power, stalled, status=1, flags=("--timeout-ms", "200")).stdout
+    trace = root / "timeout.trace.json"
+    trace.write_text(capture, encoding="utf-8")
+    replay = json.loads(call(binary, "replay", power, trace, status=1).stdout)
+    assert "query 3 :MEAS:CURR?" in replay["failure"] and "Timeout" in replay["failure"]
+    assert [row["value"] for row in replay["readings"]] == [4.98]
+    wrong = call(binary, "replay", scope, trace, status=1)
+    assert "request mismatch" in wrong.stderr
+    print("PASS timeout and replay: completed reading retained, different request sequence rejected")
+
+    invalid = root / "invalid.json"
+    invalid.write_text('{"name":"n","steps":[{"kind":"scalar","name":"x","query":"RST;READ?"}]}',
+                       encoding="utf-8")
+    assert "one argument-free SCPI query" in call(binary, "check", invalid, status=1).stderr
+    assert "invalid option" in call(binary, "run", power, "127.0.0.1", 5025,
+                                    "--timeout-ms", 100, "--timeout-ms", 100, status=1).stderr
+    print("PASS input validation: compound command and duplicate option rejected")
+
+
+def check_adjusted_limits(binary, artifacts, root):
+    stricter = json.loads((ROOT / "examples" / "power.json").read_text(encoding="utf-8"))
+    stricter["steps"][1]["max"] = 0.2
+    plan = root / "stricter_limits.json"
+    plan.write_text(json.dumps(stricter), encoding="utf-8")
+    result = call(binary, "replay", plan, artifacts / "power.trace.json", status=2)
+    report = json.loads(result.stdout)
+    assert report["failure"] is None
+    assert [row["value"] for row in report["readings"]] == [4.98, 0.25]
+    assert [row["passed"] for row in report["readings"]] == [True, False]
+    print("PASS offline re-evaluation: revised limits applied to the original recording")
+
+
+def find_binary():
+    build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
+    for name in ("moonscpi.exe", "moonscpi"):
+        if (build / name).is_file():
+            return build / name
+    raise FileNotFoundError("Build with: moon build --release --target native cmd/moonscpi")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path)
+    parser.add_argument("--artifacts", type=Path, default=ROOT / "_build" / "demo")
+    args = parser.parse_args()
+    binary = args.binary.resolve() if args.binary else find_binary()
+    assert call(binary, "--version").stdout.strip() == "moonscpi 0.1.0"
+    args.artifacts.mkdir(parents=True, exist_ok=True)
+    check_scenarios(binary, args.artifacts)
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        check_encodings(binary, root)
+        check_failures(binary, root)
+        check_adjusted_limits(binary, args.artifacts, root)
+    print(f"Replay evidence: {args.artifacts.resolve()}")
+
+
+if __name__ == "__main__":
+    main()

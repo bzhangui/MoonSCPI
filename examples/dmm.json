@@ -1,0 +1,7 @@
+{
+  "name": "5 V DMM repeatability",
+  "expected_idn_prefix": "MoonSCPI,SimDMM,",
+  "steps": [
+    { "kind": "scalar", "name": "voltage", "query": "READ?", "samples": 3, "unit": "V", "min": 4.95, "max": 5.05 }
+  ]
+}

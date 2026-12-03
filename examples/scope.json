@@ -1,0 +1,17 @@
+{
+  "name": "CH1 waveform capture",
+  "expected_idn_prefix": "MoonSCPI,SimScope,",
+  "steps": [
+    {
+      "kind": "waveform",
+      "name": "channel_1",
+      "preamble": ":WAV:PRE?",
+      "query": ":WAV:DATA?",
+      "encoding": "u8",
+      "terminator": "lf",
+      "unit": "V",
+      "min": -2,
+      "max": 2
+    }
+  ]
+}

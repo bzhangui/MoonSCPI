@@ -1,0 +1,65 @@
+name: Verify MoonSCPI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      MOONBIT_INSTALL_VERSION: '1.0.0-rc1+3c0520448'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Set toolchain environment
+        shell: pwsh
+        run: |
+          $moonRoot = Join-Path $env:RUNNER_TEMP moonscpi-toolchain
+          Add-Content $env:GITHUB_ENV "MOON_HOME=$moonRoot"
+          Add-Content $env:GITHUB_ENV "MOON_TOOLCHAIN_ROOT=$moonRoot"
+      - name: Install MoonBit on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/moonbit-install.sh" https://cli.moonbitlang.com/install/unix.sh
+          bash "$RUNNER_TEMP/moonbit-install.sh"
+          echo "$MOON_HOME/bin" >> "$GITHUB_PATH"
+      - name: Install MoonBit on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP moonbit-install.ps1
+          Invoke-WebRequest https://cli.moonbitlang.com/install/powershell.ps1 -OutFile $installer
+          Unblock-File -LiteralPath $installer
+          & $installer
+          Add-Content $env:GITHUB_PATH (Join-Path $env:MOON_HOME bin)
+      - name: Verify compiler version
+        shell: pwsh
+        run: |
+          $actual = moonc -v
+          if ($LASTEXITCODE -ne 0 -or $actual -notlike "v$env:MOONBIT_INSTALL_VERSION*") {
+            throw "Unexpected MoonBit compiler version: $actual"
+          }
+          moon version --all
+      - run: moon update
+      - run: moon fmt --check
+      - run: moon check --target all --deny-warn
+      - run: moon test --target all --deny-warn
+      - run: moon build --target all --deny-warn
+      - run: moon build --release --target native --deny-warn cmd/moonscpi
+      - run: python scripts/integration.py
+      - run: python scripts/package_smoke.py
