@@ -6,6 +6,7 @@ import io
 import json
 import math
 from pathlib import Path
+import shutil
 import socket
 import struct
 import subprocess
@@ -269,6 +270,54 @@ def check_run_archives(binary, root):
     print("PASS one-session archives: pass, limit, timeout, replay and no overwrite")
 
 
+def check_keysight_profile(binary, artifacts, root):
+    """Use the documented commands with fabricated replies over a real TCP connection."""
+    source = ROOT / "examples" / "keysight-e36300.json"
+    identity = (IDN, b"Keysight Technologies,E36312A,SIM-TEST,1.0-1.0-1.0\n")
+    exchange = [
+        identity, (b"MEAS:VOLT? (@1)\n", b"+4.98000000E+00\n"),
+        (b"MEAS:CURR? (@1)\n", b"+2.50000000E-01\n"),
+    ]
+    folder = root / "keysight-e36300"
+    result = query(binary, "run", source, exchange, flags=("--output-dir", folder))
+    report = verify_archive(binary, folder, source, result, 3, 0)
+    verify_readings(report, [4.98, 0.25])
+    assert [row["unit"] for row in report["readings"]] == ["V", "A"]
+    assert report["identity"] == identity[1].decode().strip()
+    trace = json.loads((folder / "trace.json").read_bytes())
+    assert [bytes.fromhex(item["wire_hex"]) for item in trace["exchanges"]] == [
+        raw for _, raw in exchange
+    ]
+    shutil.copytree(folder, artifacts / folder.name, dirs_exist_ok=True)
+
+    third = json.loads(source.read_bytes())
+    for step in third["steps"]:
+        step["channel"] = 3
+        del step["unit"]
+    plan = root / "channel3.json"
+    plan.write_text(json.dumps(third), encoding="utf-8")
+    alternate = [
+        identity, (b"MEAS:VOLT? (@3)\n", b"4.99\n"),
+        (b"MEAS:CURR? (@3)\n", b"0.19\n"),
+    ]
+    result = query(binary, "run", plan, alternate)
+    report = json.loads(result.stdout)
+    verify_readings(report, [4.99, 0.19])
+    assert [row["unit"] for row in report["readings"]] == ["V", "A"]
+    print("PASS E36300 simulation: exact per-channel queries, units and archived replay")
+
+    wrong = [(IDN, b"Keysight Technologies,E3631A,SIM-TEST,1.0\n")]
+    mismatch = query(binary, "run", source, wrong, status=1)
+    report = json.loads(mismatch.stdout)
+    assert "does not match keysight-e36300" in report["failure"] and not report["readings"]
+    print("PASS E36300 identity mismatch: only *IDN? sent")
+
+    legacy = call(binary, "replay", ROOT / "examples" / "power.json",
+                  ROOT / "examples" / "trace-v1-power.json")
+    verify_readings(json.loads(legacy.stdout), [4.98, 0.25])
+    print("PASS v0.1.0 capture replays unchanged")
+
+
 def find_binary():
     build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
     for name in ("moonscpi.exe", "moonscpi"):
@@ -292,6 +341,7 @@ def main():
         check_failures(binary, root)
         check_adjusted_limits(binary, args.artifacts, root)
         check_run_archives(binary, root)
+        check_keysight_profile(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

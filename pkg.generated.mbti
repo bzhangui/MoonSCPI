@@ -74,6 +74,8 @@ pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::requests(Self) -> Array[Request]
 pub fn Plan::verify_identification(Self, Response) -> String raise ScpiError
 
+type Profile
+
 pub(all) struct Reading {
   step : String
   index : Int32

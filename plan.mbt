@@ -46,6 +46,7 @@ pub(all) enum Step {
 pub struct Plan {
   priv name : String
   priv expected_idn_prefix : String?
+  priv profile : Profile?
   priv steps : Array[Step]
 }
 
@@ -163,7 +164,11 @@ fn optional_bound(
 }
 
 ///|
-fn read_step(value : Json, path : String) -> Step raise ScpiError {
+fn read_step(
+  value : Json,
+  path : String,
+  profile : Profile?,
+) -> Step raise ScpiError {
   let fields = object(value, path)
   let kind = required_text(fields, "kind", path)
   let name = required_text(fields, "name", path)
@@ -179,6 +184,22 @@ fn read_step(value : Json, path : String) -> Step raise ScpiError {
   match kind {
     "scalar" => {
       common.push("samples")
+      let (query, unit) = if profile is Some(instrument) {
+        common.push("channel")
+        let (wire_query, native_unit) = instrument.scalar_query(
+          query,
+          fields.get("channel"),
+          path,
+        )
+        guard unit.is_empty() || unit == native_unit else {
+          raise PlanError(
+            path + ".unit must be " + native_unit + " for " + query,
+          )
+        }
+        (wire_query, native_unit)
+      } else {
+        (query, unit)
+      }
       known(fields, common, path)
       let samples = match fields.get("samples") {
         None => 1
@@ -190,6 +211,11 @@ fn read_step(value : Json, path : String) -> Step raise ScpiError {
       Scalar(name~, query~, unit~, limits~, samples~)
     }
     "waveform" => {
+      guard profile is None else {
+        raise PlanError(
+          path + ": the keysight-e36300 profile accepts scalar steps",
+        )
+      }
       for field in ["preamble", "encoding", "terminator"] {
         common.push(field)
       }
@@ -226,8 +252,9 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
     error => raise PlanError(error.to_string())
   }
   let fields = object(root, "plan")
-  known(fields, ["name", "expected_idn_prefix", "steps"], "plan")
+  known(fields, ["name", "expected_idn_prefix", "profile", "steps"], "plan")
   let name = required_text(fields, "name", "plan")
+  let profile = profile_from_json(fields.get("profile"))
   let expected_idn_prefix = if fields.contains("expected_idn_prefix") {
     Some(required_text(fields, "expected_idn_prefix", "plan"))
   } else {
@@ -241,7 +268,7 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
   let names : Map[String, Bool] = Map([])
   let steps = []
   for index, item in items {
-    let step = read_step(item, "plan.steps[" + index.to_string() + "]")
+    let step = read_step(item, "plan.steps[" + index.to_string() + "]", profile)
     let label = match step {
       Scalar(name~, ..) | Waveform(name~, ..) => name
     }
@@ -251,7 +278,7 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
     names[label] = true
     steps.push(step)
   }
-  let plan = { name, expected_idn_prefix, steps, }
+  let plan = { name, expected_idn_prefix, profile, steps, }
   guard plan.requests().length() <= 256 else {
     raise PlanError("plan exceeds 256 queries")
   }
@@ -285,6 +312,9 @@ pub fn Plan::verify_identification(
     raise MeasurementError("*IDN? must return non-empty text")
   }
   let identity = raw.trim().to_owned()
+  if self.profile is Some(instrument) {
+    instrument.verify_identity(identity)
+  }
   if self.expected_idn_prefix is Some(prefix) && !identity.has_prefix(prefix) {
     raise MeasurementError(
       "instrument identification does not match plan prefix " + prefix,

@@ -1,0 +1,8 @@
+{
+  "name": "E36300 channel 1 rail verification",
+  "profile": "keysight-e36300",
+  "steps": [
+    { "kind": "scalar", "name": "rail_voltage", "query": "MEAS:VOLT?", "channel": 1, "unit": "V", "min": 4.9, "max": 5.1 },
+    { "kind": "scalar", "name": "rail_current", "query": "MEAS:CURR?", "channel": 1, "unit": "A", "min": 0.0, "max": 0.5 }
+  ]
+}

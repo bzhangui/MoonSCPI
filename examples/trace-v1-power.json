@@ -1,0 +1,1 @@
+{"format":"moonscpi-trace-v1","exchanges":[{"query":"*IDN?","mode":"text","wire_hex":"4d6f6f6e534350492c53696d5053552c303030332c312e300a"},{"query":":MEAS:VOLT?","mode":"text","wire_hex":"342e39380a"},{"query":":MEAS:CURR?","mode":"text","wire_hex":"302e32350a"}],"failure":null}
