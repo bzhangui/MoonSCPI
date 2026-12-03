@@ -1,0 +1,8 @@
+{
+  "name": "bench power regression",
+  "boards": [
+    { "id": "001", "host": "192.0.2.11", "port": 5025 },
+    { "id": "002", "host": "192.0.2.12", "port": 5025 },
+    { "id": "003", "host": "192.0.2.13", "port": 5025 }
+  ]
+}

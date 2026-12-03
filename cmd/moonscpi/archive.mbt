@@ -22,7 +22,7 @@ async fn write_artifact(
 }
 
 ///|
-async fn open_archive(path : String, plan : String) -> RunArchive {
+async fn new_output_directory(path : String) -> @fs.Directory {
   @fs.mkdir(path[:], permission=0o700) catch {
     error =>
       raise UsageError(
@@ -32,7 +32,24 @@ async fn open_archive(path : String, plan : String) -> RunArchive {
         error.to_string(),
       )
   }
-  let directory = @fs.opendir(path[:])
+  @fs.opendir(path[:])
+}
+
+///|
+async fn publish_manifest(
+  directory : @fs.Directory,
+  path : String,
+  name : String,
+  content : Json,
+) -> Unit {
+  let partial = "." + name + ".part"
+  write_artifact(directory, partial, content.stringify() + "\n")
+  @fs.rename((path + "/" + partial)[:], (path + "/" + name)[:], replace=false)
+}
+
+///|
+async fn open_archive(path : String, plan : String) -> RunArchive {
+  let directory = new_output_directory(path)
   errdefer directory.close()
   write_artifact(directory, "plan.json", plan)
   { path, directory, started_unix_ms: @env.now(), }
@@ -75,14 +92,5 @@ async fn RunArchive::finish(
     ]),
   )
   // A complete manifest is the marker that all evidence files were written.
-  write_artifact(
-    self.directory,
-    ".session.json.part",
-    manifest.stringify() + "\n",
-  )
-  @fs.rename(
-    (self.path + "/.session.json.part")[:],
-    (self.path + "/session.json")[:],
-    replace=false,
-  )
+  publish_manifest(self.directory, self.path, "session.json", manifest)
 }

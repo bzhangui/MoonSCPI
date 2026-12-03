@@ -5,6 +5,7 @@ const VERSION = "0.2.0"
 const HELP =
   #|moonscpi check PLAN
   #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv] [--output-dir NEW_DIR]
+  #|moonscpi batch PLAN BATCH NEW_DIR [--timeout-ms N]
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -136,6 +137,13 @@ async fn run(args : ArrayView[String]) -> Int32 {
       let plan = load_plan(path)
       line("valid plan: " + plan.requests().length().to_string() + " queries")
       0
+    }
+    ["batch", plan_path, batch_path, folder, .. rest] => {
+      guard !folder.trim().is_empty() && !folder.has_prefix("--") else {
+        raise UsageError("batch requires a new output directory")
+      }
+      let options = run_options(rest, false)
+      run_batch(plan_path, batch_path, folder, options.timeout_ms)
     }
     ["run" | "capture" as action, path, host, port, .. rest] => {
       let options = run_options(rest, action == "run")

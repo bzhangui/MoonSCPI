@@ -1,12 +1,14 @@
 """Test the native CLI against a byte-level localhost SCPI fixture."""
 
 import argparse
+from contextlib import contextmanager
 import csv
 import io
 import json
 import math
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
 import struct
@@ -14,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,47 +44,55 @@ def call(binary, *args, status=0):
     return result
 
 
-def query(binary, action, plan, exchanges, *, status=0, flags=()):
-    """Check the exact command order and ensure the client closes each session."""
+@contextmanager
+def fixture(sessions, *, truncate=False):
+    """Check exact requests and require each connection to close."""
     failures = []
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(5)
-        host, port = listener.getsockname()
-
         def serve():
             try:
-                conn, _ = listener.accept()
-                with conn, conn.makefile("rb") as commands:
-                    conn.settimeout(5)
-                    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    for command, reply in exchanges:
-                        observed = commands.readline(512)
-                        assert observed == command, (command, observed)
-                        if reply is None:
-                            # Leave the query unanswered until the client deadline.
-                            continue
-                        for fragment in (reply[:1], reply[1:3], reply[3:]):
-                            if fragment:
-                                conn.sendall(fragment)
-                                time.sleep(0.003)
-                    if action == "truncate":
-                        conn.shutdown(socket.SHUT_WR)
-                    assert commands.read(1) == b"", "client sent a command after the expected sequence"
+                for exchanges in sessions:
+                    conn, _ = listener.accept()
+                    with conn, conn.makefile("rb") as commands:
+                        conn.settimeout(5)
+                        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                        for command, reply in exchanges:
+                            observed = commands.readline(512)
+                            assert observed == command, (command, observed)
+                            if reply is None:
+                                # Leave the query unanswered until the client deadline.
+                                assert not select.select([listener], [], [], 0.05)[0], (
+                                    "another session connected before the current query finished"
+                                )
+                                continue
+                            for fragment in (reply[:1], reply[1:3], reply[3:]):
+                                if fragment:
+                                    conn.sendall(fragment)
+                                    time.sleep(0.003)
+                        if truncate:
+                            conn.shutdown(socket.SHUT_WR)
+                        assert commands.read(1) == b"", "client sent a command after the expected sequence"
             except Exception as exc:
                 failures.append(exc)
 
         worker = threading.Thread(target=serve, daemon=True)
         worker.start()
         try:
-            return call(binary, "run" if action == "truncate" else action, plan,
-                        host, port, *flags, status=status)
+            yield listener.getsockname()
         finally:
             worker.join(timeout=7)
             assert not worker.is_alive(), "fixture session did not close"
             if failures:
                 raise failures[0]
+
+
+def query(binary, action, plan, exchanges, *, status=0, flags=()):
+    with fixture([exchanges], truncate=action == "truncate") as (host, port):
+        return call(binary, "run" if action == "truncate" else action, plan,
+                    host, port, *flags, status=status)
 
 
 def verify_readings(report, values, times=None):
@@ -208,12 +219,11 @@ def check_adjusted_limits(binary, artifacts, root):
     print("PASS offline re-evaluation: revised limits applied to the original recording")
 
 
-def verify_archive(binary, folder, source, result, expected_count, status):
+def verify_archive(binary, folder, source, report, expected_count, status):
     assert sorted(path.name for path in folder.iterdir()) == [
         "plan.json", "report.csv", "report.json", "session.json", "trace.json",
     ]
     assert (folder / "plan.json").read_bytes() == source.read_bytes()
-    report = json.loads(result.stdout)
     assert json.loads((folder / "report.json").read_bytes()) == report
     session = json.loads((folder / "session.json").read_bytes())
     assert session["format"] == "moonscpi-session-v1"
@@ -242,7 +252,8 @@ def check_run_archives(binary, root):
         timeout_ms = 500 if case == "timeout" else 3000
         result = query(binary, "run", plan, readings, status=status,
                        flags=("--timeout-ms", timeout_ms, "--output-dir", folder))
-        report = verify_archive(binary, folder, plan, result, 2 if status == 1 else 3, status)
+        report = verify_archive(binary, folder, plan, json.loads(result.stdout),
+                                2 if status == 1 else 3, status)
         if case == "timeout":
             assert "query 3 :MEAS:CURR?" in report["failure"]
             assert [row["value"] for row in report["readings"]] == [4.98]
@@ -259,14 +270,9 @@ def check_run_archives(binary, root):
         result = call(binary, "run", plan, host, port, "--output-dir", existing,
                       "--timeout-ms", 100, status=1)
         assert "cannot create a new output directory" in result.stderr
-        listener.settimeout(0.1)
-        try:
-            conn, _ = listener.accept()
-        except TimeoutError:
-            pass
-        else:
-            conn.close()
-            raise AssertionError("existing archive must be rejected before network access")
+        assert not select.select([listener], [], [], 0.1)[0], (
+            "existing archive must be rejected before network access"
+        )
     assert (existing / "session.json").read_bytes() == manifest
     print("PASS one-session archives: pass, limit, timeout, replay and no overwrite")
 
@@ -281,7 +287,7 @@ def check_keysight_profile(binary, artifacts, root):
     ]
     folder = root / "keysight-e36300"
     result = query(binary, "run", source, exchange, flags=("--output-dir", folder))
-    report = verify_archive(binary, folder, source, result, 3, 0)
+    report = verify_archive(binary, folder, source, json.loads(result.stdout), 3, 0)
     verify_readings(report, [4.98, 0.25])
     assert [row["unit"] for row in report["readings"]] == ["V", "A"]
     assert report["identity"] == identity[1].decode().strip()
@@ -319,6 +325,105 @@ def check_keysight_profile(binary, artifacts, root):
     print("PASS v0.1.0 capture replays unchanged")
 
 
+def call_batch(binary, root, plan, cases, status, label):
+    manifest = json.loads((ROOT / "examples" / "batch-three-boards.json").read_bytes())
+    manifest["name"] = '电源批次 <&> "QA"'
+    manifest["boards"] = manifest["boards"][:len(cases)]
+    config = root / f"{label}.json"
+    folder = root / label
+    with fixture(cases) as (host, port):
+        for item in manifest["boards"]:
+            item.update(host=host, port=port)
+        config.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+        result = call(binary, "batch", plan, config, folder, "--timeout-ms", 500, status=status)
+    summary = json.loads((folder / "summary.json").read_bytes())
+    assert summary == json.loads(result.stdout)
+    assert summary["format"] == "moonscpi-batch-v1" and summary["status"] == status
+    assert summary["name"] == manifest["name"] and summary["timeout_ms"] == 500
+    assert summary["started_unix_ms"] > 0
+    assert (folder / "plan.json").read_bytes() == plan.read_bytes()
+    assert (folder / "batch.json").read_bytes() == config.read_bytes()
+    return folder, summary
+
+
+def check_batch(binary, artifacts, root):
+    plan = ROOT / "examples" / "power.json"
+    timeout = POWER[:2] + [(POWER[2][0], None)]
+    limit = POWER[:2] + [(POWER[2][0], b"0.80\n")]
+    accepted = [
+        (IDN, b"MoonSCPI,SimPSU,board-003,1.0\n"),
+        (POWER[1][0], b"5.01\n"),
+        (POWER[2][0], b"0.23\n"),
+    ]
+    folder, summary = call_batch(binary, root, plan, [timeout, limit, accepted], 1, "batch-mixed")
+    assert [summary[key] for key in ("passed", "out_of_range", "errors")] == [1, 1, 1]
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "batch.json", "board-001", "board-002", "board-003",
+        "junit.xml", "plan.json", "summary.json",
+    ]
+    suite = ET.parse(folder / "junit.xml").getroot()
+    assert suite.tag == "testsuite"
+    assert suite.attrib == {"name": summary["name"], "tests": "3", "failures": "1", "errors": "1"}
+    cases = suite.findall("testcase")
+    assert [node.get("name") for node in cases] == ["001", "002", "003"]
+    assert cases[0].find("error").get("type") == "measurement"
+    assert cases[1].find("failure").get("type") == "threshold"
+    assert cases[2].find("failure") is None and cases[2].find("error") is None
+    for index, (item, node, status, values) in enumerate(zip(
+        summary["boards"], cases, (1, 2, 0), ([4.98], [4.98, 0.8], [5.01, 0.23]), strict=True,
+    ), start=1):
+        assert item["id"] == f"{index:03}"
+        assert item["status"] == status and item["archive"] == "board-" + item["id"]
+        evidence = folder / item["archive"]
+        report = json.loads((evidence / "report.json").read_bytes())
+        verify_archive(binary, evidence, plan, report, 2 if status == 1 else 3, status)
+        assert item["identity"] == report["identity"] and item["failure"] == report["failure"]
+        assert [row["value"] for row in report["readings"]] == values
+        assert item["readings"] == len(values) and item["out_of_range"] == int(status == 2)
+        assert node.find("system-out").text == f'{item["archive"]}/report.json'
+    assert "query 3 :MEAS:CURR?" in summary["boards"][0]["failure"]
+    assert cases[0].find("error").text == summary["boards"][0]["failure"]
+    shutil.copytree(folder, artifacts / "batch", dirs_exist_ok=True)
+
+    _, result = call_batch(binary, root, plan, [limit, POWER], 2, "batch-limit")
+    assert [item["status"] for item in result["boards"]] == [2, 0]
+    _, result = call_batch(binary, root, plan, [POWER], 0, "batch-pass")
+    assert result["passed"] == 1
+    print("PASS batch: runs after timeout and limit, archives all boards, validates JUnit and exits 0/1/2")
+
+
+def check_batch_preflight(binary, root):
+    plan = ROOT / "examples" / "power.json"
+    config = root / "preflight.json"
+    folder = root / "preflight"
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        host, port = listener.getsockname()
+        board = {"id": "Dut", "host": host, "port": port}
+        for second, diagnostic in [
+            (dict(board, id="dut"), "duplicate batch board id"),
+            (dict(board, id="../invalid"), "batch.boards[1].id"),
+            (dict(board, id="okay", port=65536), "requires a host and an integer port"),
+        ]:
+            config.write_text(json.dumps({"name": "preflight", "boards": [board, second]}),
+                              encoding="utf-8")
+            result = call(binary, "batch", plan, config, folder, status=1)
+            assert diagnostic in result.stderr
+            assert not folder.exists()
+        folder.mkdir()
+        sentinel = folder / "keep.json"
+        sentinel.write_bytes(b"unchanged")
+        config.write_text(json.dumps({"name": "preflight", "boards": [board]}), encoding="utf-8")
+        result = call(binary, "batch", plan, config, folder, status=1)
+        assert "cannot create a new output directory" in result.stderr
+        assert list(folder.iterdir()) == [sentinel] and sentinel.read_bytes() == b"unchanged"
+        assert not select.select([listener], [], [], 0.1)[0], (
+            "batch must reject all invalid input before network access"
+        )
+    print("PASS batch preflight: duplicate/path/port validation and no overwrite before network access")
+
+
 def find_binary():
     build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
     for name in ("moonscpi.exe", "moonscpi"):
@@ -344,6 +449,8 @@ def main():
         check_adjusted_limits(binary, args.artifacts, root)
         check_run_archives(binary, root)
         check_keysight_profile(binary, args.artifacts, root)
+        check_batch(binary, args.artifacts, root)
+        check_batch_preflight(binary, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 
