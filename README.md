@@ -1,10 +1,10 @@
 # MoonSCPI
 
-MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可在同一次运行中归档计划、原始响应与 JSON／CSV 报告。离线回放使用同一套解析与判定逻辑。
+MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。批量回归按板卡编号顺序执行，生成可供 CI 读取的 JUnit XML。离线回放使用同一套解析与判定逻辑。
 
 ## 构建和复现
 
-需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc1+3c0520448`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3 标准库。
+需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc1+3c0520448`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。
 
 ```sh
 moonc -v
@@ -13,7 +13,7 @@ moon build --release --target native cmd/moonscpi
 python scripts/integration.py
 ```
 
-联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含三个通用场景的记录与报告，以及 `keysight-e36300/` 下的一次完整模拟会话。
+联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含三个通用场景的记录与报告、`keysight-e36300/` 的模拟会话和 `batch/` 的三板回归证据。
 
 | 示例计划 | 运行结果 |
 | --- | --- |
@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-通过 Mooncakes 安装固定版本可执行 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0`。在源码目录也可执行 `moon install ./cmd/moonscpi --bin ./_build/bin`。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。
+在 v0.3.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装支持批量回归的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
 
 ```sh
 moonscpi check examples/scope.json
@@ -48,6 +48,17 @@ moonscpi replay bench.json bench.trace.json
 
 退出码 `0` 表示成功，`1` 表示计划、归档、连接、协议或解析错误，`2` 表示有数据越限。错误报告保留已经解析的读数。`capture` 判断采集是否成功，`run` 和 `replay` 还会执行测量值判定。回放检查查询顺序和帧类型，支持读取 v0.1.0 的原始记录，并用调整过的上下限重新判定。
 
+## 批量台架回归
+
+复制[三板清单](examples/batch-three-boards.json)为 `boards.json`，填入每块板的编号及其台架仪器端点。准备一份同批次共用的 `bench.json` 测量计划，在新目录中执行批次。
+
+```sh
+moonscpi batch bench.json boards.json _build/lot-001 --timeout-ms 3000
+moonscpi replay _build/lot-001/board-001/plan.json _build/lot-001/board-001/trace.json --csv
+```
+
+每块板独立归档。板卡超时或越限后，批次继续执行后续板卡。完整批次会生成 `junit.xml` 和 `summary.json`。完整配置、退出码优先级与报告示例见[批量使用指南](docs/batch.md)。
+
 ## 测试与实现范围
 
 ```sh
@@ -56,11 +67,10 @@ moon check --target all --deny-warn
 moon test --target all --deny-warn
 moon build --target all --deny-warn
 python scripts/package_smoke.py
-python scripts/package_smoke.py --registry
 ```
 
-默认的安装测试从本地打包产物解压安装。`--registry` 使用新缓存从 Mooncakes 安装，并在独立 MoonBit 项目中复验公共 API 和命令行。
+默认的安装测试从本地打包产物解压安装。当前源码版本发布后，可用 `python scripts/package_smoke.py --registry` 从 Mooncakes 进行空缓存安装复验。
 
-根包实现协议成帧、计划校验、型号模板、回放与报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 实现 TCP，`cmd/moonscpi/` 提供命令行和归档。当前仪器证据来自本机 TCP 仿真。支持范围为原始 SCPI TCP、常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
+根包实现协议成帧、计划与批次清单校验、型号模板、回放与报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 实现 TCP，`cmd/moonscpi/` 提供命令行、归档和批量执行。当前仪器证据来自本机 TCP 仿真。支持范围为原始 SCPI TCP、常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
 
 项目代码按 [MIT](LICENSE) 发布。协议和波形缩放为 MoonBit 独立实现，参考 [Keysight 原始 LAN 连接](https://www.keysight.com/in/en/lib/resources/user-manuals/direct-instrument-connection-using-lan-572739.html)、[IEEE 488.2 响应示例](https://helpfiles.keysight.com/csg/m9485a/programming/learning_about_gpib/getting_data_from_the_analyzer.htm) 与 [InfiniiVision 编程指南](https://www.keysight.com/us/en/assets/9023-40025/miscellaneous/4k_X-Series_prog_guide.pdf#page=1166)。原生 I/O 依赖 [moonbitlang/async 0.22.10（Apache-2.0）](https://mooncakes.io/docs/moonbitlang/async)。模拟仪器和测试数据随项目编写。
