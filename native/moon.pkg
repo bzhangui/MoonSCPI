@@ -1,0 +1,8 @@
+import {
+  "bzhangui/moonscpi" @scpi,
+  "moonbitlang/async" @aio,
+  "moonbitlang/async/socket",
+  "moonbitlang/core/encoding/utf8",
+}
+
+supported_targets = "native"

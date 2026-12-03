@@ -1,0 +1,17 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "bzhangui/moonscpi/native"
+
+import {
+  "bzhangui/moonscpi",
+}
+
+// Values
+pub async fn capture(@moonscpi.Plan, String, port? : Int32, timeout_ms? : Int32) -> @moonscpi.Trace
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

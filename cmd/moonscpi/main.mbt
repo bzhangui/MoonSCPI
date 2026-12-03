@@ -1,0 +1,168 @@
+///|
+const VERSION = "0.1.0"
+
+///|
+const HELP =
+  #|moonscpi check PLAN
+  #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv]
+  #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
+  #|moonscpi replay PLAN TRACE [--csv]
+  #|moonscpi --version
+
+///|
+suberror UsageError {
+  UsageError(String)
+}
+
+///|
+async fn read_text(path : String, limit : Int32) -> String {
+  guard @fs.kind(path[:]) is Regular else {
+    raise UsageError("expected a regular file: " + path)
+  }
+  let file = @fs.open(path[:], mode=ReadOnly)
+  defer file.close()
+  guard file.kind() is Regular else {
+    raise UsageError("expected a regular file: " + path)
+  }
+  let length = file.size()
+  guard length <= limit.to_int64() else {
+    raise UsageError("file exceeds byte limit: " + path)
+  }
+  let data = file.read_exactly(length.to_int())
+  guard file.read_some(max_len=1) is None else {
+    raise UsageError("file grew during reading: " + path)
+  }
+  @utf8.decode(data[:], ignore_bom=true)
+}
+
+///|
+fn number(value : String, name : String, max : Int32) -> Int32 raise UsageError {
+  guard !value.is_empty() &&
+    value.iter().all(char => char >= '0' && char <= '9') else {
+    raise UsageError(name + " must be an integer from 1 to " + max.to_string())
+  }
+  let number = @string.parse_int(value[:]) catch {
+    _ =>
+      raise UsageError(
+        name + " must be an integer from 1 to " + max.to_string(),
+      )
+  }
+  guard number >= 1 && number <= max else {
+    raise UsageError(name + " must be an integer from 1 to " + max.to_string())
+  }
+  number
+}
+
+///|
+fn run_options(
+  args : ArrayView[String],
+  allow_csv : Bool,
+) -> (Int32, Bool) raise UsageError {
+  let mut timeout = None
+  let mut csv = false
+  let mut index = 0
+  while index < args.length() {
+    match args[index] {
+      "--timeout-ms" if timeout is None && args.get(index + 1) is Some(value) => {
+        timeout = Some(number(value, "timeout", 60000))
+        index += 2
+      }
+      "--csv" if allow_csv && !csv => {
+        csv = true
+        index += 1
+      }
+      flag => raise UsageError("invalid option: " + flag)
+    }
+  }
+  (timeout.unwrap_or(3000), csv)
+}
+
+///|
+async fn line(text : String) -> Unit {
+  @stdio.stdout.write(@utf8.encode((text + "\n")[:]))
+}
+
+///|
+async fn diagnostic(text : String) -> Unit {
+  @stdio.stderr.write(@utf8.encode(("moonscpi: " + text + "\n")[:]))
+}
+
+///|
+async fn report(result : @scpi.Report, csv : Bool) -> Int32 {
+  if csv {
+    @stdio.stdout.write(@utf8.encode(result.to_csv()[:]))
+    if result.failure is Some(message) {
+      diagnostic(message)
+    }
+  } else {
+    line(result.to_json().stringify())
+  }
+  result.status()
+}
+
+///|
+async fn load_plan(path : String) -> @scpi.Plan {
+  @scpi.Plan::parse(read_text(path, 131072)[:])
+}
+
+///|
+async fn run(args : ArrayView[String]) -> Int32 {
+  match args {
+    [] | ["--help"] => {
+      line(HELP)
+      0
+    }
+    ["--version"] => {
+      line("moonscpi " + VERSION)
+      0
+    }
+    ["check", path] => {
+      let plan = load_plan(path)
+      line("valid plan: " + plan.requests().length().to_string() + " queries")
+      0
+    }
+    ["run" | "capture" as action, path, host, port, .. rest] => {
+      let (timeout_ms, csv) = run_options(rest, action == "run")
+      let port = number(port, "port", 65535)
+      let plan = load_plan(path)
+      let trace = @runner.capture(plan, host, port~, timeout_ms~)
+      if action == "capture" {
+        line(trace.to_json().stringify())
+        if trace.failure is Some(_) {
+          1
+        } else {
+          0
+        }
+      } else {
+        report(plan.evaluate(trace), csv)
+      }
+    }
+    ["replay", path, recorded, .. rest] if rest.is_empty() || rest == ["--csv"] => {
+      let plan = load_plan(path)
+      let trace = @scpi.Trace::parse(read_text(recorded, 12582912)[:])
+      report(plan.evaluate(trace), !rest.is_empty())
+    }
+    _ => raise UsageError(HELP)
+  }
+}
+
+///|
+async fn main {
+  let status = run(@env.args()[1:]) catch {
+    UsageError(message)
+    | @scpi.PlanError(message)
+    | @scpi.FrameError(message)
+    | @scpi.TraceError(message)
+    | @scpi.MeasurementError(message) => {
+      diagnostic(message)
+      1
+    }
+    error => {
+      diagnostic(error.to_string())
+      1
+    }
+  }
+  if status != 0 {
+    @env.exit(status)
+  }
+}

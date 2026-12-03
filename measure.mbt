@@ -1,0 +1,265 @@
+///|
+pub const MAX_REPORT_POINTS = 200000
+
+///|
+pub(all) struct Reading {
+  step : String
+  index : Int32
+  seconds : Double?
+  value : Double
+  unit : String
+  passed : Bool
+}
+
+///|
+pub struct Report {
+  plan : String
+  identity : String?
+  readings : Array[Reading]
+  failure : String?
+}
+
+///|
+pub fn Report::status(self : Report) -> Int32 {
+  if self.failure is Some(_) {
+    1
+  } else if self.readings.iter().all(reading => reading.passed) {
+    0
+  } else {
+    2
+  }
+}
+
+///|
+fn finite(text : StringView, context : String) -> Double raise ScpiError {
+  let text = text.trim()
+  guard !text.is_empty() &&
+    text.length() <= 128 &&
+    text
+    .iter()
+    .all(char => {
+      (char >= '0' && char <= '9') || char is ('+' | '-' | '.' | 'e' | 'E')
+    }) else {
+    raise MeasurementError(context + ": invalid numeric response")
+  }
+  let number = @string.parse_double(text) catch {
+    _ => raise MeasurementError(context + ": invalid numeric response")
+  }
+  guard !number.is_nan() && !number.is_inf() else {
+    raise MeasurementError(context + ": response is not finite")
+  }
+  number
+}
+
+///|
+fn scalar_from(record : Exchange, context : String) -> Double raise ScpiError {
+  guard decode(record.request.mode, record.bytes[:]) is Line(text) else {
+    raise MeasurementError(context + ": expected text")
+  }
+  finite(text[:], context)
+}
+
+///|
+fn wave_points(
+  preamble : Exchange,
+  block : Exchange,
+  encoding : Encoding,
+  name : String,
+  unit : String,
+  limits : Limits,
+  results : Array[Reading],
+) -> Unit raise ScpiError {
+  guard decode(preamble.request.mode, preamble.bytes[:]) is Line(header) &&
+    decode(block.request.mode, block.bytes[:]) is Binary(payload) else {
+    raise MeasurementError(name + ": invalid waveform response")
+  }
+  let fields = header.split(",").to_array()
+  guard fields.length() == 10 else {
+    raise MeasurementError(name + ": expected a ten-field waveform preamble")
+  }
+  let width = match encoding {
+    U8 | I8 => 1
+    _ => 2
+  }
+  let numbers = []
+  for field in fields {
+    numbers.push(finite(field, name))
+  }
+  let format = numbers[0]
+  let expected_format = if width == 1 { 0.0 } else { 1.0 }
+  guard format == expected_format else {
+    raise MeasurementError(
+      name + ": waveform format does not match the plan encoding",
+    )
+  }
+  let points = numbers[2]
+  guard points > 0.0 &&
+    points <= MAX_REPORT_POINTS.to_double() &&
+    points.to_int().to_double() == points else {
+    raise MeasurementError(name + ": invalid waveform point count")
+  }
+  let count = points.to_int()
+  guard count <= MAX_REPORT_POINTS - results.length() else {
+    raise MeasurementError("total report point count exceeds limit")
+  }
+  guard payload.length() == count * width else {
+    raise MeasurementError(
+      name + ": preamble and payload point counts do not match",
+    )
+  }
+  let dx = numbers[4]
+  let ox = numbers[5]
+  let rx = numbers[6]
+  let dy = numbers[7]
+  let oy = numbers[8]
+  let ry = numbers[9]
+  guard dx > 0.0 && dy != 0.0 else {
+    raise MeasurementError(name + ": invalid waveform increment")
+  }
+  for index in 0..<count {
+    let offset = index * width
+    let a = payload[offset].to_int()
+    let raw = match encoding {
+      U8 => a
+      I8 => if a >= 128 { a - 256 } else { a }
+      U16LE => a + 256 * payload[offset + 1].to_int()
+      U16BE => a * 256 + payload[offset + 1].to_int()
+      I16LE | I16BE => {
+        let b = payload[offset + 1].to_int()
+        let n = if encoding is I16LE { a + 256 * b } else { a * 256 + b }
+        if n >= 32768 {
+          n - 65536
+        } else {
+          n
+        }
+      }
+    }
+    let seconds = (index.to_double() - rx) * dx + ox
+    let value = (raw.to_double() - ry) * dy + oy
+    guard !seconds.is_inf() &&
+      !value.is_inf() &&
+      !seconds.is_nan() &&
+      !value.is_nan() else {
+      raise MeasurementError(name + ": waveform scaling overflow")
+    }
+    results.push({
+      step: name,
+      index,
+      seconds: Some(seconds),
+      value,
+      unit,
+      passed: limits.contains(value),
+    })
+  }
+}
+
+///|
+fn Plan::read_steps(
+  self : Plan,
+  exchanges : Array[Exchange],
+  readings : Array[Reading],
+) -> Unit raise ScpiError {
+  let mut index = 1
+  for step in self.steps {
+    match step {
+      Scalar(name~, samples~, unit~, limits~, ..) =>
+        for sample in 0..<samples {
+          guard exchanges.get(index) is Some(entry) else { return }
+          let value = scalar_from(entry, name)
+          readings.push({
+            step: name,
+            index: sample,
+            seconds: None,
+            value,
+            unit,
+            passed: limits.contains(value),
+          })
+          index += 1
+        }
+      Waveform(name~, encoding~, unit~, limits~, ..) => {
+        guard exchanges.get(index) is Some(preamble) &&
+          exchanges.get(index + 1) is Some(block) else {
+          return
+        }
+        wave_points(preamble, block, encoding, name, unit, limits, readings)
+        index += 2
+      }
+    }
+  }
+}
+
+///|
+/// Evaluate the trace with no dependency on the instrument or the operating system.
+pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
+  self.verify_trace(trace)
+  let readings = []
+  let mut identity = None
+  let failure = try {
+    if trace.exchanges.get(0) is Some(first) {
+      identity = Some(
+        self.verify_identification(decode(first.request.mode, first.bytes[:])),
+      )
+      self.read_steps(trace.exchanges, readings)
+    }
+    trace.failure
+  } catch {
+    error => Some(error.message())
+  }
+  { plan: self.name, identity, readings, failure, }
+}
+
+///|
+pub fn Report::to_json(self : Report) -> Json {
+  let rows = self.readings.map(reading => {
+    Json::object(
+      Map([
+        ("step", Json(reading.step)),
+        ("index", Json(reading.index)),
+        ("seconds", reading.seconds.map(v => Json(v)).unwrap_or(Json::null())),
+        ("value", Json(reading.value)),
+        ("unit", Json(reading.unit)),
+        ("passed", Json(reading.passed)),
+      ]),
+    )
+  })
+  Json::object(
+    Map([
+      ("plan", Json(self.plan)),
+      ("identity", self.identity.map(s => Json(s)).unwrap_or(Json::null())),
+      ("status", Json(self.status())),
+      ("failure", self.failure.map(s => Json(s)).unwrap_or(Json::null())),
+      ("readings", Json::array(rows)),
+    ]),
+  )
+}
+
+///|
+fn csv_label(value : String) -> String {
+  let first = value.trim()
+  let spreadsheet_prefix = first.has_prefix("=") ||
+    first.has_prefix("+") ||
+    first.has_prefix("-") ||
+    first.has_prefix("@")
+  let body = if spreadsheet_prefix { "'" + value } else { value }
+  "\"" + body.replace(old="\"", new="\"\"") + "\""
+}
+
+///|
+pub fn Report::to_csv(self : Report) -> String {
+  let result = StringBuilder()
+  result.write_string("step,index,seconds,value,unit,passed\n")
+  for row in self.readings {
+    result.write_string(
+      [
+        csv_label(row.step),
+        row.index.to_string(),
+        row.seconds.map(n => n.to_string()).unwrap_or(""),
+        row.value.to_string(),
+        csv_label(row.unit),
+        row.passed.to_string(),
+      ].join(","),
+    )
+    result.write_char('\n')
+  }
+  result.to_string()
+}
