@@ -6,6 +6,7 @@ import io
 import json
 import math
 from pathlib import Path
+import re
 import shutil
 import socket
 import struct
@@ -332,7 +333,8 @@ def main():
     parser.add_argument("--artifacts", type=Path, default=ROOT / "_build" / "demo")
     args = parser.parse_args()
     binary = args.binary.resolve() if args.binary else find_binary()
-    assert call(binary, "--version").stdout.strip() == "moonscpi 0.1.0"
+    version = re.search(r'^version = "([^"]+)"', (ROOT / "moon.mod").read_text(), re.M)[1]
+    assert call(binary, "--version").stdout.strip() == f"moonscpi {version}"
     args.artifacts.mkdir(parents=True, exist_ok=True)
     check_scenarios(binary, args.artifacts)
     with tempfile.TemporaryDirectory() as scratch:

@@ -1,8 +1,10 @@
 name = "bzhangui/moonscpi"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.md"
+
+repository = "https://github.com/bzhangui/MoonSCPI"
 
 license = "MIT"
 
