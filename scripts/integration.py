@@ -206,6 +206,69 @@ def check_adjusted_limits(binary, artifacts, root):
     print("PASS offline re-evaluation: revised limits applied to the original recording")
 
 
+def verify_archive(binary, folder, source, result, expected_count, status):
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "plan.json", "report.csv", "report.json", "session.json", "trace.json",
+    ]
+    assert (folder / "plan.json").read_bytes() == source.read_bytes()
+    report = json.loads(result.stdout)
+    assert json.loads((folder / "report.json").read_bytes()) == report
+    session = json.loads((folder / "session.json").read_bytes())
+    assert session["format"] == "moonscpi-session-v1"
+    assert session["started_unix_ms"] > 0
+    assert session["finished_unix_ms"] >= session["started_unix_ms"]
+    for key in ("status", "identity", "failure"):
+        assert session[key] == report[key], key
+    assert session["status"] == status and session["queries_planned"] == 3
+    assert session["responses_recorded"] == expected_count
+    replay_args = ("replay", folder / "plan.json", folder / "trace.json")
+    assert json.loads(call(binary, *replay_args, status=status).stdout) == report
+    assert call(binary, *replay_args, "--csv", status=status).stdout == (
+        folder / "report.csv"
+    ).read_text(encoding="utf-8")
+    return report
+
+
+def check_run_archives(binary, root):
+    plan = ROOT / "examples" / "power.json"
+    for case, readings, status in [
+        ("pass", POWER, 0),
+        ("limit", POWER[:2] + [(POWER[2][0], b"0.80\n")], 2),
+        ("timeout", POWER[:2] + [(POWER[2][0], None)], 1),
+    ]:
+        folder = root / f"archive {case}"
+        timeout_ms = 500 if case == "timeout" else 3000
+        result = query(binary, "run", plan, readings, status=status,
+                       flags=("--timeout-ms", timeout_ms, "--output-dir", folder))
+        report = verify_archive(binary, folder, plan, result, 2 if status == 1 else 3, status)
+        if case == "timeout":
+            assert "query 3 :MEAS:CURR?" in report["failure"]
+            assert [row["value"] for row in report["readings"]] == [4.98]
+        else:
+            assert report["failure"] is None
+            assert report["readings"][-1]["passed"] == (status == 0)
+
+    existing = root / "archive pass"
+    manifest = (existing / "session.json").read_bytes()
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        host, port = listener.getsockname()
+        result = call(binary, "run", plan, host, port, "--output-dir", existing,
+                      "--timeout-ms", 100, status=1)
+        assert "cannot create a new output directory" in result.stderr
+        listener.settimeout(0.1)
+        try:
+            conn, _ = listener.accept()
+        except TimeoutError:
+            pass
+        else:
+            conn.close()
+            raise AssertionError("existing archive must be rejected before network access")
+    assert (existing / "session.json").read_bytes() == manifest
+    print("PASS one-session archives: pass, limit, timeout, replay and no overwrite")
+
+
 def find_binary():
     build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
     for name in ("moonscpi.exe", "moonscpi"):
@@ -228,6 +291,7 @@ def main():
         check_encodings(binary, root)
         check_failures(binary, root)
         check_adjusted_limits(binary, args.artifacts, root)
+        check_run_archives(binary, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

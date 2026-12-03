@@ -4,7 +4,7 @@ const VERSION = "0.1.0"
 ///|
 const HELP =
   #|moonscpi check PLAN
-  #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv]
+  #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv] [--output-dir NEW_DIR]
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -54,12 +54,20 @@ fn number(value : String, name : String, max : Int32) -> Int32 raise UsageError 
 }
 
 ///|
+struct RunOptions {
+  timeout_ms : Int32
+  csv : Bool
+  output_dir : String?
+}
+
+///|
 fn run_options(
   args : ArrayView[String],
-  allow_csv : Bool,
-) -> (Int32, Bool) raise UsageError {
+  is_run : Bool,
+) -> RunOptions raise UsageError {
   let mut timeout = None
   let mut csv = false
+  let mut output_dir = None
   let mut index = 0
   while index < args.length() {
     match args[index] {
@@ -67,14 +75,22 @@ fn run_options(
         timeout = Some(number(value, "timeout", 60000))
         index += 2
       }
-      "--csv" if allow_csv && !csv => {
+      "--csv" if is_run && !csv => {
         csv = true
         index += 1
+      }
+      "--output-dir" if is_run &&
+        output_dir is None &&
+        args.get(index + 1) is Some(path) &&
+        !path.trim().is_empty() &&
+        !path.has_prefix("--") => {
+        output_dir = Some(path)
+        index += 2
       }
       flag => raise UsageError("invalid option: " + flag)
     }
   }
-  (timeout.unwrap_or(3000), csv)
+  { timeout_ms: timeout.unwrap_or(3000), csv, output_dir, }
 }
 
 ///|
@@ -122,10 +138,21 @@ async fn run(args : ArrayView[String]) -> Int32 {
       0
     }
     ["run" | "capture" as action, path, host, port, .. rest] => {
-      let (timeout_ms, csv) = run_options(rest, action == "run")
+      let options = run_options(rest, action == "run")
       let port = number(port, "port", 65535)
-      let plan = load_plan(path)
-      let trace = @runner.capture(plan, host, port~, timeout_ms~)
+      let source = read_text(path, 131072)
+      let plan = @scpi.Plan::parse(source[:])
+      let archive = match options.output_dir {
+        Some(folder) => Some(open_archive(folder, source))
+        None => None
+      }
+      defer (if archive is Some(session) { session.directory.close() })
+      let trace = @runner.capture(
+        plan,
+        host,
+        port~,
+        timeout_ms=options.timeout_ms,
+      )
       if action == "capture" {
         line(trace.to_json().stringify())
         if trace.failure is Some(_) {
@@ -134,7 +161,16 @@ async fn run(args : ArrayView[String]) -> Int32 {
           0
         }
       } else {
-        report(plan.evaluate(trace), csv)
+        let result = plan.evaluate(trace)
+        if archive is Some(session) {
+          session.finish(
+            trace,
+            result,
+            plan.requests().length(),
+            options.timeout_ms,
+          )
+        }
+        report(result, options.csv)
       }
     }
     ["replay", path, recorded, .. rest] if rest.is_empty() || rest == ["--csv"] => {
