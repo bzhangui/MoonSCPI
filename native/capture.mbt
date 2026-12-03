@@ -29,11 +29,7 @@ pub async fn capture(
   let exchanges : Array[@scpi.Exchange] = []
   let mut context = "connect"
   let failure = try {
-    guard !host.is_empty() &&
-      host.length() <= 253 &&
-      host.iter().all(char => char.to_int() > 32 && char.to_int() != 127) &&
-      port >= 1 &&
-      port <= 65535 &&
+    guard @scpi.valid_endpoint(host, port) &&
       timeout_ms >= 1 &&
       timeout_ms <= 60000 else {
       raise @scpi.PlanError(
