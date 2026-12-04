@@ -4,6 +4,8 @@ package "bzhangui/moonscpi/cmd/moonscpi"
 // Values
 
 // Errors
+type GatePolicyError
+
 type UsageError
 
 // Types and methods
@@ -20,6 +22,10 @@ type EvidenceReader
 type EvidenceRecord
 
 type EvidenceWriter
+
+type JUnitCase
+
+type JUnitIssue
 
 type RunArchive
 

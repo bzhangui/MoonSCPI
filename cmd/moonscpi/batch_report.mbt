@@ -90,53 +90,108 @@ fn xml_escape(text : String) -> String {
 }
 
 ///|
-fn junit_report(
-  name : String,
-  results : Array[BoardResult],
-  failures : Int32,
-  errors : Int32,
-) -> String {
+enum JUnitIssue {
+  TestFailure(String, String, String)
+  TestError(String, String, String)
+}
+
+///|
+struct JUnitCase {
+  name : String
+  issue : JUnitIssue?
+  output : String?
+}
+
+///|
+fn junit_counts(cases : Array[JUnitCase]) -> (Int32, Int32) {
+  let mut failures = 0
+  let mut errors = 0
+  for item in cases {
+    match item.issue {
+      Some(TestError(_, _, _)) => errors += 1
+      Some(TestFailure(_, _, _)) => failures += 1
+      None => ()
+    }
+  }
+  (failures, errors)
+}
+
+///|
+fn junit_suite(name : String, cases : Array[JUnitCase]) -> String {
+  let (failures, errors) = junit_counts(cases)
   let xml = StringBuilder()
   xml.write_string("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
   xml.write_string(
     "<testsuite name=\"" +
     xml_escape(name) +
     "\" tests=\"" +
-    results.length().to_string() +
+    cases.length().to_string() +
     "\" failures=\"" +
     failures.to_string() +
     "\" errors=\"" +
     errors.to_string() +
     "\">\n",
   )
-  for result in results {
+  for item in cases {
     xml.write_string(
       "  <testcase classname=\"MoonSCPI\" name=\"" +
-      xml_escape(result.id) +
+      xml_escape(item.name) +
       "\">\n",
     )
-    match result.status {
-      1 =>
-        xml.write_string(
-          "    <error type=\"measurement\" message=\"measurement failed\">" +
-          xml_escape(result.failure.unwrap_or("instrument error")) +
-          "</error>\n",
-        )
-      2 =>
-        xml.write_string(
-          "    <failure type=\"threshold\" message=\"measurement outside limits\">" +
-          result.out_of_range.to_string() +
-          " reading(s) outside limits</failure>\n",
-        )
-      _ => ()
+    if item.issue is Some(problem) {
+      let (element, kind, message, details) = match problem {
+        TestFailure(kind, message, details) =>
+          ("failure", kind, message, details)
+        TestError(kind, message, details) => ("error", kind, message, details)
+      }
+      xml.write_string(
+        "    <" +
+        element +
+        " type=\"" +
+        xml_escape(kind) +
+        "\" message=\"" +
+        xml_escape(message) +
+        "\">" +
+        xml_escape(details) +
+        "</" +
+        element +
+        ">\n",
+      )
     }
-    xml.write_string(
-      "    <system-out>" +
-      xml_escape(result.archive) +
-      "/report.json</system-out>\n",
-    )
+    if item.output is Some(output) {
+      xml.write_string(
+        "    <system-out>" + xml_escape(output) + "</system-out>\n",
+      )
+    }
     xml.write_string("  </testcase>\n")
   }
   xml.write_string("</testsuite>\n")
   xml.to_string()
+}
+
+///|
+fn junit_report(name : String, results : Array[BoardResult]) -> String {
+  let cases = results.map(result => {
+    let issue = match result.status {
+      1 =>
+        Some(
+          TestError(
+            "measurement",
+            "measurement failed",
+            result.failure.unwrap_or("instrument error"),
+          ),
+        )
+      2 =>
+        Some(
+          TestFailure(
+            "threshold",
+            "measurement outside limits",
+            result.out_of_range.to_string() + " reading(s) outside limits",
+          ),
+        )
+      _ => None
+    }
+    { name: result.id, issue, output: Some(result.archive + "/report.json"), }
+  })
+  junit_suite(name, cases)
 }

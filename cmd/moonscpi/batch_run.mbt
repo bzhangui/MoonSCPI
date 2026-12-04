@@ -101,11 +101,7 @@ async fn finish_batch(
   let summary = batch_summary(
     name, results, status, failures, errors, started, timeout_ms, mode,
   )
-  write_artifact(
-    directory,
-    "junit.xml",
-    junit_report(name, results, failures, errors),
-  )
+  write_artifact(directory, "junit.xml", junit_report(name, results))
   // A batch is complete when every board archive and the JUnit report are present.
   publish_manifest(directory, folder, "summary.json", summary)
   line(summary.stringify())

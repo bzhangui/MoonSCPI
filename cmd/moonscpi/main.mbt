@@ -10,6 +10,7 @@ const HELP =
   #|moonscpi batch-diff BASELINE CURRENT NEW_DIR [--tolerances JSON]
   #|moonscpi bundle BASELINE CURRENT NEW_ZIP [--tolerances JSON]
   #|moonscpi bundle-verify ZIP [--extract NEW_DIR]
+  #|moonscpi bundle-gate ZIP --baseline-sha256 SHA256 --junit NEW_FILE
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -166,6 +167,8 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["bundle-verify", file] => verify_evidence(file, None)
     ["bundle-verify", file, "--extract", folder] =>
       verify_evidence(file, Some(folder))
+    ["bundle-gate", file, "--baseline-sha256", fingerprint, "--junit", report] =>
+      gate_evidence(file, fingerprint, report)
     ["run" | "capture" as action, path, host, port, .. rest] => {
       let options = run_options(rest, action == "run")
       let port = number(port, "port", 65535)
@@ -212,18 +215,22 @@ async fn run(args : ArrayView[String]) -> Int32 {
 }
 
 ///|
-async fn main {
-  let status = run(@env.args()[1:]) catch {
+fn failure_message(error : Error) -> String {
+  match error {
     UsageError(message)
     | @scpi.PlanError(message)
     | @scpi.FrameError(message)
     | @scpi.TraceError(message)
-    | @scpi.MeasurementError(message) => {
-      diagnostic(message)
-      1
-    }
+    | @scpi.MeasurementError(message) => message
+    _ => error.to_string()
+  }
+}
+
+///|
+async fn main {
+  let status = run(@env.args()[1:]) catch {
     error => {
-      diagnostic(error.to_string())
+      diagnostic(failure_message(error))
       1
     }
   }

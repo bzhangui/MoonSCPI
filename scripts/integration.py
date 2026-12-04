@@ -666,6 +666,108 @@ def check_evidence_bundle(binary, artifacts, root):
     print("PASS evidence rejection: localized CRC/SHA errors, missing/unsafe members and altered derived report")
 
 
+def gate_case(binary, evidence, pin, output, status):
+    result = call(binary, "bundle-gate", evidence, "--baseline-sha256", pin,
+                  "--junit", output, status=status)
+    summary = json.loads(result.stdout)
+    suite = ET.parse(output).getroot()
+    assert summary["format"] == "moonscpi-gate-v1" and summary["status"] == status
+    assert suite.tag == "testsuite"
+    assert suite.get("failures") == str(summary["regressions"])
+    assert suite.get("errors") == str(summary["errors"])
+    assert int(suite.get("tests")) == summary["passed"] + summary["regressions"] + summary["errors"]
+    return summary, suite, result
+
+
+def check_regression_gate(binary, artifacts, root):
+    source = (artifacts / "diff-baseline").resolve()
+    plan = ROOT / "examples" / "power.json"
+    tolerance = ROOT / "examples" / "tolerances.json"
+    reports = root / "gate"
+    reports.mkdir()
+    unchanged = reports / "pass.zip"
+    created = json.loads(call(binary, "bundle", source, source, unchanged,
+                              "--tolerances", tolerance).stdout)
+    with zipfile.ZipFile(unchanged) as bundle:
+        approved = approved_fingerprint(json.loads(bundle.read("manifest.json")))
+    assert approved == created["baseline_sha256"]
+    (reports / "approved-baseline.txt").write_text(approved + "\n", encoding="ascii")
+    summary, suite, _ = gate_case(binary, unchanged, approved, reports / "pass.xml", 0)
+    assert summary["passed"] == 3 and summary["baseline_sha256"] == approved
+    assert [case.get("name") for case in suite.findall("testcase")] == ["Bench-A", "Bench-B", "Bench-C"]
+
+    limit = POWER[:2] + [(POWER[2][0], b"0.80\n")]
+    higher, _ = call_batch(binary, root, plan, [POWER, limit, POWER], 2, "gate limit",
+                           ids=["Bench-A", "Bench-B", "Bench-C"])
+    regression = reports / "regression.zip"
+    candidate = json.loads(call(binary, "bundle", source, higher, regression,
+                                "--tolerances", tolerance).stdout)
+    assert candidate["baseline_sha256"] == approved
+    summary, suite, _ = gate_case(binary, regression, approved, reports / "regression.xml", 2)
+    assert summary["regressions"] == 1 and summary["errors"] == 0
+    case = suite.find("./testcase[@name='Bench-B']")
+    assert case.find("failure").get("type") == "regression"
+    assert case.find("system-out").text == "comparison/board-Bench-B.json"
+
+    evidence = artifacts / "evidence.zip"
+    summary, suite, _ = gate_case(binary, evidence, approved, reports / "incomparable.xml", 1)
+    assert summary["regressions"] == 1 and summary["errors"] == 1
+    problem = suite.find("./testcase[@name='Bench-C']/error")
+    assert problem.get("type") == "incomparable" and "TimeoutError" in problem.text
+
+    with zipfile.ZipFile(evidence) as bundle:
+        payload = {path: bundle.read(path) for path in bundle.namelist()}
+    target = "current/board-bench-c/trace.json"
+    corrupted = root / "corrupt-gate.zip"
+    rewrite_bundle(corrupted, payload | {target: payload[target] + b"x"})
+    missing = root / "missing-gate.zip"
+    del payload[target]
+    rewrite_bundle(missing, payload)
+    for bad, predicate in [(corrupted, "SHA-256 mismatch"), (missing, "missing evidence file")]:
+        summary, suite, _ = gate_case(binary, bad, approved, reports / f"{bad.stem}.xml", 1)
+        error = suite.find("testcase/error")
+        assert summary["baseline_sha256"] is None and error.get("type") == "evidence"
+        assert predicate in error.text and target in error.text
+
+    _, suite, _ = gate_case(binary, unchanged, "0" * 64, reports / "wrong-pin.xml", 1)
+    assert "fingerprint mismatch" in suite.find("testcase/error").text
+    edited_tolerance = root / "edited tolerance.json"
+    edited_tolerance.write_text('{"V":0.01,"A":10}', encoding="utf-8")
+    widened = root / "widened.zip"
+    created = json.loads(call(binary, "bundle", source, higher, widened,
+                              "--tolerances", edited_tolerance).stdout)
+    assert created["baseline_sha256"] != approved
+    _, suite, _ = gate_case(binary, widened, approved, reports / "tolerance-policy.xml", 1)
+    assert "fingerprint mismatch" in suite.find("testcase/error").text
+
+    edited = root / "edited plan"
+    shutil.copytree(source, edited)
+    modified = json.loads(plan.read_bytes())
+    modified["steps"][1]["max"] = 2.0
+    for file in edited.rglob("plan.json"):
+        file.write_text(json.dumps(modified), encoding="utf-8")
+    edited_bundle = root / "edited-plan.zip"
+    call(binary, "bundle", source, edited, edited_bundle, "--tolerances", tolerance)
+    _, suite, _ = gate_case(binary, edited_bundle, approved, reports / "plan-policy.xml", 1)
+    assert "current/plan.json" in suite.find("testcase/error").text
+
+    failing_baseline = root / "failing-baseline.zip"
+    failure = json.loads(call(binary, "bundle", higher, higher, failing_baseline,
+                              "--tolerances", tolerance).stdout)
+    _, suite, _ = gate_case(binary, failing_baseline, failure["baseline_sha256"],
+                            reports / "baseline-policy.xml", 1)
+    assert suite.find("./testcase[@name='Bench-B']/error").get("type") == "baseline"
+
+    existing = reports / "pass.xml"
+    first = existing.read_bytes()
+    call(binary, "bundle-gate", unchanged, "--baseline-sha256", approved,
+         "--junit", existing, status=1)
+    assert existing.read_bytes() == first
+    shutil.copytree(reports, artifacts / "gate", dirs_exist_ok=True)
+    print("PASS regression gate: JUnit and exits 0/2/1 for pass, regression, timeout and damaged/missing evidence")
+    print("PASS approved gate policy: independent SHA-256, fixed tolerance/plan, healthy baseline and no overwrite")
+
+
 def find_binary():
     build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
     for name in ("moonscpi.exe", "moonscpi"):
@@ -695,6 +797,7 @@ def main():
         check_batch_preflight(binary, root)
         check_batch_diff(binary, args.artifacts, root)
         check_evidence_bundle(binary, args.artifacts, root)
+        check_regression_gate(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 
