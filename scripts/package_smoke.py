@@ -56,6 +56,38 @@ pub fn decodes_voltage() -> Bool raise @scpi.ScpiError {
 test "decode a recorded instrument response across package boundary" {
   assert_true(decodes_voltage())
 }
+
+///|
+test "compile and run a consumer-authored two-channel SCPI plan" {
+  let plan_json =
+    #|{"name":"external supply","profile":"keysight-e36300","steps":[{"kind":"scalar","name":"ch1_v","channel":1,"query":"MEAS:VOLT?","min":4.95,"max":5.05},{"kind":"scalar","name":"ch3_i","channel":3,"query":"MEAS:CURR?","min":0,"max":0.5}]}
+  let plan = @scpi.Plan::parse(plan_json)
+  let requests = plan.requests()
+  assert_eq(requests.map(request => request.query), ["*IDN?", "MEAS:VOLT? (@1)", "MEAS:CURR? (@3)"])
+  let baseline : @scpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"Keysight Technologies,E36313A,EXTERNAL,1.0\\r\\n" },
+      { request: requests[1], bytes: b"5.01\\n" },
+      { request: requests[2], bytes: b"0.25\\n" },
+    ],
+    failure: None,
+  }
+  let normal = plan.evaluate(@scpi.Trace::parse(baseline.to_json().stringify()[:]))
+  assert_eq(normal.status(), 0)
+  assert_eq(normal.readings[0].unit, "V")
+  assert_eq(normal.readings[1].unit, "A")
+  baseline.exchanges[2] = { request: requests[2], bytes: b"0.70\\n" }
+  let high = plan.evaluate(baseline)
+  assert_eq(high.status(), 2)
+  let limits = @scpi.Tolerances::parse("{\\"V\\":0.02,\\"A\\":0.01}")
+  let diff = plan.compare_readings(plan, normal.readings[:], high.readings[:], limits)
+  assert_eq(diff.verdict_changes, 1)
+  assert_eq(diff.beyond_tolerance, 1)
+  baseline.exchanges[2] = { request: requests[2], bytes: b"0.70" }
+  let truncated = plan.evaluate(baseline)
+  assert_eq(truncated.status(), 1)
+  assert_eq(truncated.readings.length(), 1)
+}
 ''', encoding="utf-8")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],

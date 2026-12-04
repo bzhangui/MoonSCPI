@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.9.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
+在 v0.9.1 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。Mooncakes 的 v0.2.0 包覆盖计划、仪器采集和单次回放。复验工单、续测及证据 ZIP 时使用当前源码或同版本的原生包。
 
 ```sh
 moonscpi check examples/scope.json

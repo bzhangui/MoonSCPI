@@ -86,3 +86,39 @@ test "report preserves completed sample when next value is malformed" {
     assert_eq(report.readings.length(), 1)
   }
 }
+
+///|
+test "waveform and following scalar share the report point limit" {
+  let config =
+    #|{"name":"mixed","steps":[{"kind":"waveform","name":"wave","preamble":":WAV:PRE?","query":":WAV:DATA?","encoding":"u8"},{"kind":"scalar","name":"voltage","query":"READ?"}]}
+  let plan = @moonscpi.Plan::parse(config)
+  let requests = plan.requests()
+  let trace : @moonscpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"ACME,scope,1,1.0\n", },
+      { request: requests[1], bytes: b"0,0,200000,1,1,0,0,1,0,0\n", },
+      {
+        request: requests[2],
+        bytes: b"#6200000" + Bytes::make(200000, b'A') + b"\n",
+      },
+      { request: requests[3], bytes: b"5.02\n", },
+    ],
+    failure: None,
+  }
+  let report = plan.evaluate(trace)
+  assert_eq(report.status(), 1)
+  assert_eq(report.readings.length(), @moonscpi.MAX_REPORT_POINTS)
+  assert_eq(report.failure, Some("total report point count exceeds limit"))
+  trace.exchanges[1] = {
+    request: requests[1],
+    bytes: b"0,0,199999,1,1,0,0,1,0,0\n",
+  }
+  trace.exchanges[2] = {
+    request: requests[2],
+    bytes: b"#6199999" + Bytes::make(199999, b'A') + b"\n",
+  }
+  let exact = plan.evaluate(trace)
+  assert_eq(exact.status(), 0)
+  assert_eq(exact.readings.length(), @moonscpi.MAX_REPORT_POINTS)
+  assert_eq(exact.readings.last().unwrap().value, 5.02)
+}

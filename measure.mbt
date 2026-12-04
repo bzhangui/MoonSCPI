@@ -165,6 +165,9 @@ fn Plan::read_steps(
       Scalar(name~, samples~, unit~, limits~, ..) =>
         for sample in 0..<samples {
           guard exchanges.get(index) is Some(entry) else { return }
+          guard readings.length() < MAX_REPORT_POINTS else {
+            raise MeasurementError("total report point count exceeds limit")
+          }
           let value = scalar_from(entry, name)
           readings.push({
             step: name,
