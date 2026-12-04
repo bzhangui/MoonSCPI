@@ -83,6 +83,8 @@ def inspect_archive(compiler, version, source):
         "examples/power.json", "examples/keysight-e36300.json", "examples/trace-v1-power.json",
         "cmd/moonscpi/batch_run.mbt", "cmd/moonscpi/batch_report.mbt",
         "cmd/moonscpi/batch_archive.mbt", "cmd/moonscpi/batch_diff.mbt",
+        "cmd/moonscpi/evidence_bundle.mbt", "cmd/moonscpi/evidence_manifest.mbt",
+        "cmd/moonscpi/evidence_zip.mbt", "docs/evidence-bundle.md",
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
     }

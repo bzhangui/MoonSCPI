@@ -1,6 +1,6 @@
 # MoonSCPI
 
-MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。批量回归按清单顺序执行，生成可供 CI 读取的 JUnit XML。整批回放和基线对比可直接读取归档的原始响应。
+MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。批量回归生成 JUnit XML，整批回放和基线对比可直接读取原始响应。证据 ZIP 可移交给其他人逐文件校验并离线复算。
 
 ## 构建和复现
 
@@ -13,7 +13,7 @@ moon build --release --target native cmd/moonscpi
 python scripts/integration.py
 ```
 
-联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、`batch/` 的三板回归以及 `diff-baseline/`、`diff-current/` 与 `diff/` 的对比示例。
+联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、`batch/` 的三板回归、两批对比记录及可搬移的 `evidence.zip`。
 
 | 示例计划 | 运行结果 |
 | --- | --- |
@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.4.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装支持整批回放和基线对比的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
+在 v0.5.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装含证据包命令的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
 
 ```sh
 moonscpi check examples/scope.json
@@ -70,6 +70,17 @@ moonscpi batch-diff _build/demo/diff-baseline _build/demo/diff-current _build/co
 
 整批回放重新生成每块板的报告和批次 JUnit。基线对比按板卡、测量步骤与样本索引对齐，输出读数差、判定变化和不可比原因。仿真示例包含超时，因此这两条命令都预期返回 `1`，并保留完成的报告。[离线回放与对比指南](docs/replay-and-compare.md)
 
+## 交接验收证据
+
+从两批完整采集归档创建 ZIP。接收方只需把 ZIP 及 MoonSCPI CLI 放到自己的工作目录，即可校验、复算并可选解包。
+
+```sh
+moonscpi bundle _build/demo/diff-baseline _build/demo/diff-current _build/lot-evidence.zip --tolerances examples/tolerances.json
+moonscpi bundle-verify _build/lot-evidence.zip --extract _build/verified-evidence
+```
+
+每个文件在清单中记录相对路径、字节数和 SHA-256。校验同时用两批原始响应重算对比报告。成功时退出码为 `0`，原批次判定另在 `diff_status` 中给出。[证据包使用指南](docs/evidence-bundle.md)
+
 ## 测试与实现范围
 
 ```sh
@@ -82,6 +93,6 @@ python scripts/package_smoke.py
 
 默认的安装测试从本地打包产物解压安装。当前源码版本发布后，可用 `python scripts/package_smoke.py --registry` 从 Mooncakes 进行空缓存安装复验。
 
-根包实现协议成帧、计划与批次清单校验、型号模板、回放、读数对比和报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 实现 TCP，`cmd/moonscpi/` 提供命令行、归档、批量执行与离线报告。当前仪器证据来自本机 TCP 仿真。支持范围为原始 SCPI TCP、常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
+根包实现协议成帧、计划与批次清单校验、型号模板、回放、读数对比和报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 实现 TCP，`cmd/moonscpi/` 提供命令行、批量执行、离线报告与证据包。当前仪器证据来自本机 TCP 仿真。支持范围为原始 SCPI TCP、常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
 
-项目代码按 [MIT](LICENSE) 发布。协议和波形缩放为 MoonBit 独立实现，参考 [Keysight 原始 LAN 连接](https://www.keysight.com/in/en/lib/resources/user-manuals/direct-instrument-connection-using-lan-572739.html)、[IEEE 488.2 响应示例](https://helpfiles.keysight.com/csg/m9485a/programming/learning_about_gpib/getting_data_from_the_analyzer.htm) 与 [InfiniiVision 编程指南](https://www.keysight.com/us/en/assets/9023-40025/miscellaneous/4k_X-Series_prog_guide.pdf#page=1166)。原生 I/O 依赖 [moonbitlang/async 0.22.10（Apache-2.0）](https://mooncakes.io/docs/moonbitlang/async)。模拟仪器和测试数据随项目编写。
+项目代码按 [MIT](LICENSE) 发布。协议和波形缩放为 MoonBit 独立实现，参考 [Keysight 原始 LAN 连接](https://www.keysight.com/in/en/lib/resources/user-manuals/direct-instrument-connection-using-lan-572739.html)、[IEEE 488.2 响应示例](https://helpfiles.keysight.com/csg/m9485a/programming/learning_about_gpib/getting_data_from_the_analyzer.htm) 与 [InfiniiVision 编程指南](https://www.keysight.com/us/en/assets/9023-40025/miscellaneous/4k_X-Series_prog_guide.pdf#page=1166)。原生 I/O 使用 [moonbitlang/async 0.22.10（Apache-2.0）](https://mooncakes.io/docs/moonbitlang/async)。ZIP 使用 MoonBit 标准库，SHA-256 使用 [moonbitlang/x 0.5.6（Apache-2.0）](https://mooncakes.io/docs/moonbitlang/x@0.5.6)。模拟仪器和测试数据随项目编写。
