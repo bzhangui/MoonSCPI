@@ -1,6 +1,6 @@
 # MoonSCPI
 
-MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。整批回放和基线对比可直接读取原始响应。证据 ZIP 支持离线复算。CI 门禁可按板卡型号、硬件修订和仪器固件匹配已批准基线，并生成逐板 JUnit 报告。
+MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。CI 门禁可按板卡型号、硬件修订和仪器固件匹配已批准基线。混合工单可跨台架采集，保留可离线复验的原始证据与 HTML 报告。
 
 ## 构建和复现
 
@@ -13,7 +13,7 @@ moon build --release --target native cmd/moonscpi
 python scripts/integration.py
 ```
 
-联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、三板回归、两批对比记录、可搬移的 `evidence.zip` 及 `gate/` 下的门禁 JUnit 示例。
+联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、基线门禁的 JUnit 示例和 `work-order/` 下的混合工单报告。
 
 | 示例计划 | 运行结果 |
 | --- | --- |
@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.7.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装支持多基线目录的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
+在 v0.8.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
 
 ```sh
 moonscpi check examples/scope.json
@@ -100,6 +100,16 @@ moonscpi bundle-gate _build/demo/gate/pass.zip --baseline-sha256 $approved --jun
 
 固定指纹的计算和 JUnit 判定规则见[基线批准与 CI 接入指南](docs/ci-gate.md)。
 
+## 混合工单与离线报告
+
+一份[工单](examples/work-order.json)可为不同台架配置各自的批准基线，并记录待测件序列号与固件版本。假设已运行本机仿真，可直接用下列命令核验混合工单，打开 `_build/demo/work-order/report.html` 查看结果。
+
+```sh
+moonscpi job-verify _build/demo/work-order --catalog examples/baseline-catalog.json
+```
+
+仿真工单预期有 2 块通过、1 块回归、1 块超时、1 块身份不匹配，离线命令会输出汇总并返回 `1`。接入台架后的只读 `probe`、`job-run` 和证据交接方法见[工单验收指南](docs/bench-job.md)。
+
 ## 测试与实现范围
 
 ```sh
@@ -108,6 +118,7 @@ moon check --target all --deny-warn
 moon test --target all --deny-warn
 moon build --target all --deny-warn
 python scripts/package_smoke.py
+python scripts/cli_bundle.py
 ```
 
 默认的安装测试从本地打包产物解压安装。当前源码版本发布后，可用 `python scripts/package_smoke.py --registry` 从 Mooncakes 进行空缓存安装复验。

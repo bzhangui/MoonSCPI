@@ -76,6 +76,23 @@ jobs:
           moon run --release --target native cmd/moonscpi -- bundle-gate _build/demo/gate/catalog-pro.zip --catalog examples/baseline-catalog.json --board-model RailBoard-Pro --hardware-revision B --junit _build/demo/gate/ci-catalog-pro.xml
           exit $LASTEXITCODE
       - run: python scripts/package_smoke.py
+      - name: Package and test the standalone CLI
+        run: python scripts/cli_bundle.py
+      - name: Retain standalone CLI and checksums
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonscpi-cli-${{ runner.os }}
+          path: _build/cli-dist
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain simulated work order evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonscpi-work-order-${{ runner.os }}
+          path: _build/demo/work-order
+          if-no-files-found: warn
+          retention-days: 14
       - name: Retain simulated gate evidence
         if: always()
         uses: actions/upload-artifact@v7

@@ -1,0 +1,26 @@
+{
+  "format": "moonscpi-job-v1",
+  "work_order": "WO-SIM-001",
+  "timeout_ms": 500,
+  "groups": [
+    {
+      "id": "regular",
+      "baseline_id": "railboard-a-psu-1.0",
+      "baseline_zip": "demo/gate/catalog-regular.zip",
+      "boards": [
+        {"id": "Bench-A", "host": "127.0.0.1", "port": 5025, "serial": "SIM-A", "dut_firmware": "dut-1.2"},
+        {"id": "Bench-B", "host": "127.0.0.1", "port": 5026, "serial": "SIM-B", "dut_firmware": "dut-1.2"},
+        {"id": "Bench-C", "host": "127.0.0.1", "port": 5027, "serial": "SIM-C", "dut_firmware": "dut-1.2"}
+      ]
+    },
+    {
+      "id": "pro",
+      "baseline_id": "railboard-pro-b-psu-2.0",
+      "baseline_zip": "demo/gate/catalog-pro.zip",
+      "boards": [
+        {"id": "Bench-A", "host": "127.0.0.1", "port": 5035, "serial": "SIM-D", "dut_firmware": "dut-2.1"},
+        {"id": "Bench-B", "host": "127.0.0.1", "port": 5036, "serial": "SIM-E", "dut_firmware": "dut-2.1"}
+      ]
+    }
+  ]
+}
