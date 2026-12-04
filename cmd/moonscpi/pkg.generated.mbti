@@ -18,6 +18,8 @@ type BatchArchive
 
 type BatchDiff
 
+type BenchJob
+
 type BoardResult
 
 type CatalogRequest
@@ -40,6 +42,18 @@ type InstrumentVersion
 type JUnitCase
 
 type JUnitIssue
+
+type JobComparison
+
+type JobDut
+
+type JobGroup
+
+type JobGroupReport
+
+type JobReport
+
+type JobRow
 
 type RunArchive
 

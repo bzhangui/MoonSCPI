@@ -899,6 +899,123 @@ def find_binary():
     raise FileNotFoundError("Build with: moon build --release --target native cmd/moonscpi")
 
 
+def check_work_order(binary, artifacts, root):
+    catalog = ROOT / "examples" / "baseline-catalog.json"
+    inputs = root / "job-input"
+    inputs.mkdir()
+    for name in ("regular", "pro"):
+        shutil.copyfile(artifacts / "gate" / f"catalog-{name}.zip", inputs / f"{name}.zip")
+    pro = [(IDN, b"MoonSCPI,SimPSU-Pro,SIM-2,2.0\n")] + POWER[1:]
+    wrong = [(IDN, b"MoonSCPI,SimPSU-Pro,SIM-2,3.0\n")]
+    regression = POWER[:2] + [(POWER[2][0], b"0.30\n")]
+    timeout = POWER[:2] + [(POWER[2][0], None)]
+
+    with fixture([[POWER[0]]]) as (host, port):
+        probe = json.loads(call(binary, "probe", host, port, "--timeout-ms", 500).stdout)
+        assert probe["instrument_model"] == "SimPSU" and probe["firmware"] == "1.0"
+    with fixture([[(IDN, b"missing firmware\n")]]) as (host, port):
+        probe = call(binary, "probe", host, port, "--timeout-ms", 500, status=1)
+        assert "four-field *IDN?" in probe.stderr
+
+    approvals = json.loads(catalog.read_bytes())["entries"]
+    config = root / "job.json"
+
+    def job_document(host, port):
+        groups = []
+        for name, approval, ids in zip(("regular", "pro"), approvals, ("ABC", "AB")):
+            boards = [
+                dict(id=f"Bench-{board}", host=host, port=port,
+                     serial=f"={name}-{board}", dut_firmware="dut-<v2>")
+                for board in ids
+            ]
+            groups.append(dict(id=name, baseline_id=approval["id"],
+                               baseline_zip=f"job-input/{name}.zip", boards=boards))
+        return dict(format="moonscpi-job-v1", work_order='WO "<&>"', timeout_ms=500, groups=groups)
+
+    def run_job(sessions, folder, status):
+        with fixture(sessions) as (host, port):
+            config.write_text(json.dumps(job_document(host, port)), encoding="utf-8")
+            result = call(binary, "job-run", config.name, "--catalog", catalog,
+                          "--output-dir", folder, status=status, cwd=root)
+        summary = json.loads(result.stdout)
+        assert summary == json.loads((folder / "summary.json").read_bytes())
+        return summary
+
+    # A bad second template rejects the entire job before the first connection.
+    unopened = root / "must not start"
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        unused.listen()
+        doc = job_document(*unused.getsockname())
+        doc["groups"][1]["baseline_zip"] = "job-input/regular.zip"
+        config.write_text(json.dumps(doc), encoding="utf-8")
+        result = call(binary, "job-run", config.name, "--catalog", catalog,
+                      "--output-dir", unopened, status=1, cwd=root)
+        assert "fingerprint mismatch for pro" in result.stderr
+        assert not unopened.exists() and not select.select([unused], [], [], 0)[0]
+
+    folder = root / "job-output"
+    # Every fixture session checks its full command sequence. The wrong firmware is queried
+    # only for identity, and both groups continue after the earlier group's timeout.
+    summary = run_job([POWER, regression, timeout, wrong, pro], folder, 1)
+    assert (summary["passed"], summary["regressions"], summary["errors"]) == (2, 1, 2)
+    assert [row["outcome"] for group in summary["groups"] for row in group["boards"]] == [
+        "passed", "regression", "timeout", "identity_mismatch", "passed",
+    ]
+    assert summary["job_sha256"] == hashlib.sha256((folder / "job.json").read_bytes()).hexdigest()
+    for group, approval in zip(summary["groups"], approvals):
+        evidence = folder / group["evidence"]
+        assert group["approval"] == approval
+        assert group["evidence_sha256"] == hashlib.sha256(evidence.read_bytes()).hexdigest()
+        with zipfile.ZipFile(evidence) as package:
+            manifest = json.loads(package.read("manifest.json"))
+            assert approved_fingerprint(manifest) == approval["baseline_sha256"]
+            for row in group["boards"]:
+                trace = json.loads(package.read(row["trace"]))
+                comparison = json.loads(package.read(row["comparison"]))
+                assert comparison["current"]["id"] == row["board"]
+                assert row["dut_firmware"] == "dut-<v2>"
+                if row["outcome"] == "identity_mismatch":
+                    assert [exchange["query"] for exchange in trace["exchanges"]] == ["*IDN?"]
+                    assert row["instrument_idn"].endswith(",3.0")
+    with (folder / "summary.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 5 and rows[0]["serial"] == "'=regular-A", rows
+    assert [row["outcome"] for row in rows] == [
+        row["outcome"] for group in summary["groups"] for row in group["boards"]
+    ]
+    html = (folder / "report.html").read_text(encoding="utf-8")
+    assert "WO &quot;&lt;&amp;&gt;&quot;" in html and "dut-&lt;v2&gt;" in html
+    assert 'href="group-pro/evidence.zip"' in html and "identity_mismatch" in html
+    assert "https://" not in html and "<script" not in html
+
+    relocated = root / "offline copy"
+    shutil.copytree(folder, relocated, ignore=shutil.ignore_patterns("batch"))
+    assert not (relocated / "job-input").exists()
+    verified = call(binary, "job-verify", ".", "--catalog", catalog, status=1, cwd=relocated)
+    assert json.loads(verified.stdout) == summary
+    for name in ("summary.json", "summary.csv", "report.html"):
+        target = relocated / name
+        untouched = target.read_bytes()
+        target.write_bytes(untouched + b"x")
+        rejected = call(binary, "job-verify", ".", "--catalog", catalog, status=1, cwd=relocated)
+        assert f"does not match {name}" in rejected.stderr and not rejected.stdout
+        target.write_bytes(untouched)
+    target = relocated / summary["groups"][1]["evidence"]
+    target.write_bytes(target.read_bytes()[:30])
+    rejected = call(binary, "job-verify", ".", "--catalog", catalog, status=1, cwd=relocated)
+    assert "ZIP" in rejected.stderr and not rejected.stdout
+
+    passed = root / "job-passed"
+    assert run_job([POWER, POWER, POWER, pro, pro], passed, 0)["passed"] == 5
+    changed = root / "job-regression"
+    assert run_job([POWER, regression, POWER, pro, pro], changed, 2)["regressions"] == 1
+    assert json.loads(call(binary, "job-verify", changed, "--catalog", catalog, status=2).stdout)["status"] == 2
+    shutil.copytree(folder, artifacts / "work-order", dirs_exist_ok=True)
+    print("PASS work order: read-only identity, approved mixed batches, regression, timeout and firmware rejection")
+    print("PASS work order: JSON/CSV/HTML provenance, offline relocation, damaged evidence rejection and exits 0/2/1")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
@@ -921,6 +1038,7 @@ def main():
         check_batch_diff(binary, args.artifacts, root)
         check_evidence_bundle(binary, args.artifacts, root)
         check_regression_gate(binary, args.artifacts, root)
+        check_work_order(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

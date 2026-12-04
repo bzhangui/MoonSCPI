@@ -72,37 +72,51 @@ async fn pack_evidence(
     Some(path) => read_bytes(path, 65536)
     None => b"{}\n"
   }
+  let writer = EvidenceWriter::new()
+  let before = writer.load_source("baseline", baseline)
+  let after = writer.load_source("current", current)
+  let (zip, manifest, status) = writer.finish(before, after, tolerance_bytes)
+  write_file_atomically(output, zip)
+  line(evidence_result("created", manifest, status).stringify())
+  0
+}
+
+///|
+fn EvidenceWriter::new() -> EvidenceWriter {
+  { zip: @zip.Archive(), records: [], total: 0, }
+}
+
+///|
+async fn EvidenceWriter::finish(
+  self : EvidenceWriter,
+  baseline : BatchArchive,
+  current : BatchArchive,
+  tolerance_bytes : Bytes,
+) -> (Bytes, EvidenceManifest, Int32) {
   let tolerance_text = @utf8.decode(tolerance_bytes[:], ignore_bom=true)
   let tolerances = @scpi.Tolerances::parse(tolerance_text[:])
-  let writer = { zip: @zip.Archive(), records: [], total: 0, }
-  let input : BatchDiff = {
-    baseline: writer.load_source("baseline", baseline),
-    current: writer.load_source("current", current),
-    tolerances,
-  }
-  writer.add("comparison/tolerances.json", tolerance_bytes[:])
+  let input : BatchDiff = { baseline, current, tolerances, }
+  self.add("comparison/tolerances.json", tolerance_bytes[:])
   let (status, summary) = input.compute("baseline", "current", VERSION, (
     file,
     report,
-  ) => writer.add("comparison/" + file, json_bytes(report)[:]))
-  writer.add("comparison/summary.json", json_bytes(summary)[:])
+  ) => self.add("comparison/" + file, json_bytes(report)[:]))
+  self.add("comparison/summary.json", json_bytes(summary)[:])
   let manifest : EvidenceManifest = {
     tool_version: VERSION,
-    files: writer.records,
+    files: self.records,
   }
-  writer.zip.insert(
+  self.zip.insert(
     "manifest.json",
     json_bytes(manifest.to_json())[:],
     compression=Store,
   )
   let zip = @zip.write(
-    writer.zip,
+    self.zip,
     max_output_bytes=MAX_EVIDENCE_BYTES,
     fast_store=true,
   )
-  write_file_atomically(output, zip)
-  line(evidence_result("created", manifest, status).stringify())
-  0
+  (zip, manifest, status)
 }
 
 ///|
@@ -199,6 +213,7 @@ struct VerifiedEvidence {
   files : Map[String, Bytes]
   manifest : EvidenceManifest
   diff_status : Int32
+  zip_sha256 : String
 }
 
 ///|
@@ -234,7 +249,7 @@ async fn inspect_evidence(
       raise UsageError("unexpected evidence file: " + file.path)
     }
   }
-  { files, manifest, diff_status: status, }
+  { files, manifest, diff_status: status, zip_sha256: sha256(bytes[:]), }
 }
 
 ///|

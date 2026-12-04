@@ -234,14 +234,26 @@ pub fn Report::to_json(self : Report) -> Json {
 }
 
 ///|
-fn csv_label(value : String) -> String {
+/// Quote a CSV text cell and guard spreadsheet formula prefixes.
+pub fn csv_text(value : String) -> String {
   let first = value.trim()
   let spreadsheet_prefix = first.has_prefix("=") ||
     first.has_prefix("+") ||
     first.has_prefix("-") ||
     first.has_prefix("@")
-  let body = if spreadsheet_prefix { "'" + value } else { value }
-  "\"" + body.replace(old="\"", new="\"\"") + "\""
+  let cell = StringBuilder()
+  cell.write_char('"')
+  if spreadsheet_prefix {
+    cell.write_char('\'')
+  }
+  for char in value {
+    if char == '"' {
+      cell.write_char('"')
+    }
+    cell.write_char(char)
+  }
+  cell.write_char('"')
+  cell.to_string()
 }
 
 ///|
@@ -251,11 +263,11 @@ pub fn Report::to_csv(self : Report) -> String {
   for row in self.readings {
     result.write_string(
       [
-        csv_label(row.step),
+        csv_text(row.step),
         row.index.to_string(),
         row.seconds.map(n => n.to_string()).unwrap_or(""),
         row.value.to_string(),
-        csv_label(row.unit),
+        csv_text(row.unit),
         row.passed.to_string(),
       ].join(","),
     )

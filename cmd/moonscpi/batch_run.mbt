@@ -97,6 +97,23 @@ async fn finish_batch(
   timeout_ms : Int32,
   mode : String,
 ) -> Int32 {
+  let (status, summary) = write_batch_result(
+    directory, folder, name, results, started, timeout_ms, mode,
+  )
+  line(summary.stringify())
+  status
+}
+
+///|
+async fn write_batch_result(
+  directory : @fs.Directory,
+  folder : String,
+  name : String,
+  results : Array[BoardResult],
+  started : UInt64,
+  timeout_ms : Int32,
+  mode : String,
+) -> (Int32, Json) {
   let (status, failures, errors) = summarize(results)
   let summary = batch_summary(
     name, results, status, failures, errors, started, timeout_ms, mode,
@@ -104,6 +121,5 @@ async fn finish_batch(
   write_artifact(directory, "junit.xml", junit_report(name, results))
   // A batch is complete when every board archive and the JUnit report are present.
   publish_manifest(directory, folder, "summary.json", summary)
-  line(summary.stringify())
-  status
+  (status, summary)
 }

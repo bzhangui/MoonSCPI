@@ -1,0 +1,193 @@
+///|
+fn check_instrument(
+  observed : InstrumentVersion,
+  expected : InstrumentVersion,
+) -> Unit raise GatePolicyError {
+  guard observed == expected else {
+    raise GatePolicyError(
+      "instrument mismatch: expected " +
+      expected.description() +
+      ", observed " +
+      observed.description(),
+    )
+  }
+}
+
+///|
+async fn validate_baseline(
+  group : JobGroup,
+  evidence : VerifiedEvidence,
+) -> BatchArchive {
+  guard evidence.manifest.baseline_sha256() == group.approval.sha256 else {
+    raise UsageError("approved fingerprint mismatch for " + group.id)
+  }
+  let reader : EvidenceReader = { files: evidence.files, visited: Map([]), }
+  let batch = reader.load_batch("baseline")
+  let boards = Map([])
+  for board in group.batch.boards {
+    boards[board.id.to_lower()] = true
+  }
+  guard batch.batch.boards.length() == group.batch.boards.length() else {
+    raise UsageError(
+      "approved baseline must contain the same board IDs for " + group.id,
+    )
+  }
+  for board in batch.batch.boards {
+    guard boards.contains(board.id.to_lower()) else {
+      raise UsageError(
+        "approved baseline has unexpected board " + board.id + " in " + group.id,
+      )
+    }
+    let report = batch.plan.evaluate(batch.read_trace(board))
+    guard report.status() == 0 else {
+      raise UsageError(
+        "approved baseline measurement must pass: " + group.id + "/" + board.id,
+      )
+    }
+    let location = group.id + "/" + board.id + " baseline"
+    let instrument = parse_instrument_version(report.identity, location)
+    check_instrument(instrument, group.approval.selector.instrument)
+  }
+  batch
+}
+
+///|
+async fn capture_job_group(
+  group : JobGroup,
+  template : VerifiedEvidence,
+  baseline : BatchArchive,
+  folder : String,
+  timeout_ms : Int32,
+) -> Unit {
+  let destination = folder + "/" + group.folder()
+  let group_directory = new_output_directory(destination)
+  defer group_directory.close()
+  let current = destination + "/batch"
+  let directory = new_output_directory(current)
+  defer directory.close()
+  @fs.write_file(
+    (current + "/plan.json")[:],
+    template.files["baseline/plan.json"],
+    create_mode=CreateNew,
+    permission=0o600,
+  )
+  write_artifact(directory, "batch.json", group.batch_source)
+  let started = @env.now()
+  let results = []
+  let expected = group.approval.selector.instrument
+  for board in group.batch.boards {
+    let session = open_archive(
+      current + "/board-" + board.id,
+      baseline.plan_source,
+    )
+    defer session.directory.close()
+    let trace = @runner.capture_checked(
+      baseline.plan,
+      board.host,
+      identity => {
+        check_instrument(
+          parse_instrument_version(Some(identity), "*IDN?"),
+          expected,
+        ) catch {
+          GatePolicyError(message) => raise @scpi.MeasurementError(message)
+        }
+      },
+      port=board.port,
+      timeout_ms~,
+    )
+    let report = baseline.plan.evaluate(trace)
+    session.finish(trace, report, baseline.plan.requests().length(), timeout_ms)
+    results.push(BoardResult::from_report(board.id, report))
+  }
+  ignore(
+    write_batch_result(
+      directory,
+      current,
+      group.id,
+      results,
+      started,
+      timeout_ms,
+      "capture",
+    ),
+  )
+  let writer = EvidenceWriter::new()
+  let reader : EvidenceReader = { files: template.files, visited: Map([]), }
+  let before = BatchArchive::load_from("baseline", (file, limit) => {
+    let path = "baseline/" + file
+    let bytes = reader.get(path, limit)
+    writer.add(path, bytes[:])
+    @utf8.decode(bytes[:], ignore_bom=true)
+  })
+  let after = writer.load_source("current", current)
+  let (zip, manifest, _) = writer.finish(
+    before,
+    after,
+    template.files["comparison/tolerances.json"],
+  )
+  guard manifest.baseline_sha256() == group.approval.sha256 else {
+    raise UsageError("archived baseline fingerprint changed for " + group.id)
+  }
+  write_file_atomically(destination + "/evidence.zip", zip)
+}
+
+///|
+async fn run_job(job_path : String, catalog : String, folder : String) -> Int32 {
+  guard !folder.trim().is_empty() && !@fs.exists(folder[:]) else {
+    raise UsageError("expected a new work order output directory: " + folder)
+  }
+  let bytes = read_bytes(job_path, 262144)
+  let job = load_job(bytes, catalog)
+  // Inspect all configurations before the first instrument connection.
+  for group in job.groups {
+    let evidence = inspect_evidence(group.source, (_, _) => ())
+    ignore(validate_baseline(group, evidence))
+  }
+  let directory = new_output_directory(folder)
+  defer directory.close()
+  @fs.write_file(
+    (folder + "/job.json")[:],
+    bytes,
+    create_mode=CreateNew,
+    permission=0o600,
+  )
+  for group in job.groups {
+    // Revalidate the exact snapshot used for capture after checking the full work order.
+    let evidence = inspect_evidence(group.source, (_, _) => ())
+    let baseline = validate_baseline(group, evidence)
+    capture_job_group(group, evidence, baseline, folder, job.timeout_ms)
+  }
+  let report = derive_job_report(job, folder, bytes)
+  write_artifact(directory, "report.html", report.html())
+  write_artifact(directory, "summary.csv", report.csv())
+  publish_manifest(directory, folder, "summary.json", report.json())
+  line(report.json().stringify())
+  report.status()
+}
+
+///|
+async fn verify_job(folder : String, catalog : String) -> Int32 {
+  let bytes = read_bytes(folder + "/job.json", 262144)
+  let job = load_job(bytes, catalog)
+  guard @fs.kind((folder + "/summary.json")[:]) is Regular else {
+    raise UsageError("work order is missing summary.json")
+  }
+  let report = derive_job_report(job, folder, bytes)
+  verify_job_artifact(folder, "summary.json", json_bytes(report.json()))
+  verify_job_artifact(folder, "summary.csv", @utf8.encode(report.csv()[:]))
+  verify_job_artifact(folder, "report.html", @utf8.encode(report.html()[:]))
+  line(report.json().stringify())
+  report.status()
+}
+
+///|
+async fn verify_job_artifact(
+  folder : String,
+  filename : String,
+  expected : Bytes,
+) -> Unit {
+  let message = "recomputed work order does not match " + filename
+  let stored = read_bytes(folder + "/" + filename, expected.length()) catch {
+    error => raise UsageError(message + ": " + failure_message(error))
+  }
+  guard stored == expected else { raise UsageError(message) }
+}

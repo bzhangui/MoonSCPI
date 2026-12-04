@@ -15,6 +15,8 @@ pub const MAX_REPORT_POINTS : Int32 = 200000
 
 pub const MAX_TEXT_BYTES : Int32 = 16384
 
+pub fn csv_text(String) -> String
+
 pub fn decode(Mode, BytesView) -> Response raise ScpiError
 
 pub fn valid_endpoint(String, Int32) -> Bool

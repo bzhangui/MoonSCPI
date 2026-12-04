@@ -18,6 +18,42 @@ async fn exchange(
 }
 
 ///|
+fn validate_endpoint(
+  host : String,
+  port : Int32,
+  timeout_ms : Int32,
+) -> Unit raise @scpi.ScpiError {
+  guard @scpi.valid_endpoint(host, port) &&
+    timeout_ms >= 1 &&
+    timeout_ms <= 60000 else {
+    raise @scpi.PlanError(
+      "expected host, port 1..65535 and timeout 1..60000 ms",
+    )
+  }
+}
+
+///|
+/// Read the identity of one explicitly configured instrument.
+pub async fn identify(
+  host : String,
+  port~ : Int32,
+  timeout_ms~ : Int32,
+) -> String {
+  validate_endpoint(host, port, timeout_ms)
+  let socket = @aio.with_timeout(timeout_ms, () => {
+    @socket.Tcp::connect_to_host(host[:], port~)
+  })
+  defer socket.close()
+  let (response, _) = @aio.with_timeout(timeout_ms, () => {
+    exchange(socket, { query: "*IDN?", mode: Text, })
+  })
+  guard response is Line(identity) else {
+    raise @scpi.MeasurementError("expected a text *IDN? response")
+  }
+  identity
+}
+
+///|
 /// Record complete request/response pairs in order, retaining earlier pairs on failure.
 /// Applies a separate deadline to the connection and to each query.
 pub async fn capture(
@@ -26,16 +62,22 @@ pub async fn capture(
   port~ : Int32 = 5025,
   timeout_ms~ : Int32 = 3000,
 ) -> @scpi.Trace {
+  capture_checked(plan, host, _ => (), port~, timeout_ms~)
+}
+
+///|
+/// Check the identity before issuing any measurement queries on this connection.
+pub async fn capture_checked(
+  plan : @scpi.Plan,
+  host : String,
+  validate_idn : (String) -> Unit raise @scpi.ScpiError,
+  port~ : Int32,
+  timeout_ms~ : Int32,
+) -> @scpi.Trace {
   let exchanges : Array[@scpi.Exchange] = []
   let mut context = "connect"
   let failure = try {
-    guard @scpi.valid_endpoint(host, port) &&
-      timeout_ms >= 1 &&
-      timeout_ms <= 60000 else {
-      raise @scpi.PlanError(
-        "expected host, port 1..65535 and timeout 1..60000 ms",
-      )
-    }
+    validate_endpoint(host, port, timeout_ms)
     let socket = @aio.with_timeout(timeout_ms, () => {
       @socket.Tcp::connect_to_host(host[:], port~)
     })
@@ -52,7 +94,7 @@ pub async fn capture(
       }
       exchanges.push({ request, bytes, })
       if index == 0 {
-        ignore(plan.verify_identification(response))
+        validate_idn(plan.verify_identification(response))
       }
     }
     None

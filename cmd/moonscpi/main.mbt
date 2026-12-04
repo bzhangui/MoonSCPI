@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.7.0"
+const VERSION = "0.8.0"
 
 ///|
 const HELP =
@@ -12,6 +12,9 @@ const HELP =
   #|moonscpi bundle-verify ZIP [--extract NEW_DIR]
   #|moonscpi bundle-gate ZIP --baseline-sha256 SHA256 --junit NEW_FILE
   #|moonscpi bundle-gate ZIP --catalog JSON --board-model MODEL --hardware-revision REV --junit NEW_FILE
+  #|moonscpi probe HOST PORT [--timeout-ms N]
+  #|moonscpi job-run JOB --catalog JSON --output-dir NEW_DIR
+  #|moonscpi job-verify ARCHIVE --catalog JSON
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -149,6 +152,13 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("valid plan: " + plan.requests().length().to_string() + " queries")
       0
     }
+    ["probe", host, port, .. rest] => {
+      let options = run_options(rest, false)
+      probe_instrument(host, number(port, "port", 65535), options.timeout_ms)
+    }
+    ["job-run", job, "--catalog", catalog, "--output-dir", folder] =>
+      run_job(job, catalog, folder)
+    ["job-verify", folder, "--catalog", catalog] => verify_job(folder, catalog)
     ["batch", plan_path, batch_path, folder, .. rest] => {
       guard !folder.trim().is_empty() && !folder.has_prefix("--") else {
         raise UsageError("batch requires a new output directory")
@@ -238,6 +248,7 @@ fn failure_message(error : Error) -> String {
     UsageError(message)
     | @scpi.PlanError(message)
     | @scpi.FrameError(message)
+    | GatePolicyError(message)
     | @scpi.TraceError(message)
     | @scpi.MeasurementError(message) => message
     _ => error.to_string()
