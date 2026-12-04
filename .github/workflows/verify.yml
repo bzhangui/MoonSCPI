@@ -76,6 +76,8 @@ jobs:
           moon run --release --target native cmd/moonscpi -- bundle-gate _build/demo/gate/catalog-pro.zip --catalog examples/baseline-catalog.json --board-model RailBoard-Pro --hardware-revision B --junit _build/demo/gate/ci-catalog-pro.xml
           exit $LASTEXITCODE
       - run: python scripts/package_smoke.py
+      - name: Verify the portable recovery proof
+        run: moon run --release --target native cmd/moonscpi -- job-verify-zip _build/demo/recovery/proof.zip --catalog examples/baseline-catalog.json
       - name: Package and test the standalone CLI
         run: python scripts/cli_bundle.py
       - name: Retain standalone CLI and checksums
@@ -91,6 +93,14 @@ jobs:
         with:
           name: moonscpi-work-order-${{ runner.os }}
           path: _build/demo/work-order
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain recovery JUnit and portable evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonscpi-recovery-${{ runner.os }}
+          path: _build/demo/recovery
           if-no-files-found: warn
           retention-days: 14
       - name: Retain simulated gate evidence

@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.8.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
+在 v0.9.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
 
 ```sh
 moonscpi check examples/scope.json
@@ -109,6 +109,10 @@ moonscpi job-verify _build/demo/work-order --catalog examples/baseline-catalog.j
 ```
 
 仿真工单预期有 2 块通过、1 块回归、1 块超时、1 块身份不匹配，离线命令会输出汇总并返回 `1`。接入台架后的只读 `probe`、`job-run` 和证据交接方法见[工单验收指南](docs/bench-job.md)。
+
+## 断点续测与批量验收
+
+持续运行的工单可用 `job-start` 创建工作区，`job-resume` 续测，`job-retest` 定点复测。同一端点串行，不同端点限并发。快照生成 JUnit 和完整尝试历史，支持整包交接和跨工单对比。仿真会在 `_build/demo/recovery/` 写出可复验的样例。[续测与交接指南](docs/recoverable-jobs.md)
 
 ## 测试与实现范围
 

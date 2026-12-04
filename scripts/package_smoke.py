@@ -91,6 +91,8 @@ def inspect_archive(compiler, version, source):
         "cmd/moonscpi/bench_job.mbt", "cmd/moonscpi/bench_run.mbt", "cmd/moonscpi/bench_report.mbt",
         "docs/bench-job.md", "examples/work-order.json", "scripts/cli_bundle.py",
         "docs/third-party.md", "licenses/simdutf-MIT.txt",
+        "cmd/moonscpi/job_recovery.mbt", "cmd/moonscpi/job_proof.mbt",
+        "cmd/moonscpi/job_compare.mbt", "docs/recoverable-jobs.md",
         "examples/gate-baseline.json", "examples/approved-baseline.sha256",
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
