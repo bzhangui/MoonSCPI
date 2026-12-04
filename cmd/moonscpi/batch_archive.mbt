@@ -1,0 +1,113 @@
+///|
+struct BatchArchive {
+  path : String
+  plan : @scpi.Plan
+  plan_source : String
+  batch : @scpi.Batch
+  batch_source : String
+  timeout_ms : Int32
+}
+
+///|
+async fn read_marker(path : String, format : String) -> Map[String, Json] {
+  let text = read_text(path, 2097152)
+  let value = @json.parse(text[:], reject_duplicate_keys=true) catch {
+    error =>
+      raise UsageError(
+        "cannot read archive marker " + path + ": " + error.to_string(),
+      )
+  }
+  guard value is Object(fields) &&
+    fields.get("format") is Some(String(name)) &&
+    name == format else {
+    raise UsageError("invalid archive marker: " + path)
+  }
+  fields
+}
+
+///|
+async fn BatchArchive::load(path : String) -> BatchArchive {
+  let marker = read_marker(path + "/summary.json", "moonscpi-batch-v1")
+  let plan_source = read_text(path + "/plan.json", 131072)
+  let batch_source = read_text(path + "/batch.json", 65536)
+  let plan = @scpi.Plan::parse(plan_source[:])
+  let batch = @scpi.Batch::parse(batch_source[:])
+  guard marker.get("timeout_ms") is Some(Number(timeout, repr=_)) &&
+    timeout >= 1.0 &&
+    timeout <= 60000.0 &&
+    timeout.to_int().to_double() == timeout &&
+    marker.get("boards") is Some(Array(rows)) &&
+    rows.length() == batch.boards.length() else {
+    raise UsageError("batch completion marker does not match " + path)
+  }
+  for index, board in batch.boards {
+    guard rows[index] is Object(row) &&
+      row.get("id") is Some(String(id)) &&
+      id == board.id &&
+      row.get("archive") is Some(String(archive)) &&
+      archive == "board-" + id else {
+      raise UsageError(
+        "batch completion marker does not match board " + board.id,
+      )
+    }
+  }
+  {
+    path,
+    plan,
+    plan_source,
+    batch,
+    batch_source,
+    timeout_ms: timeout.to_int(),
+  }
+}
+
+///|
+async fn BatchArchive::read_trace(
+  self : BatchArchive,
+  board : @scpi.Board,
+) -> @scpi.Trace {
+  let folder = self.path + "/board-" + board.id
+  ignore(read_marker(folder + "/session.json", "moonscpi-session-v1"))
+  let snapshot = read_text(folder + "/plan.json", 131072)
+  guard snapshot == self.plan_source else {
+    raise UsageError(
+      "board plan does not match the batch snapshot: " + board.id,
+    )
+  }
+  let data = read_text(folder + "/trace.json", 12582912)
+  @scpi.Trace::parse(data[:])
+}
+
+///|
+async fn replay_batch(source_path : String, target : String) -> Int32 {
+  let source = BatchArchive::load(source_path)
+  let directory = open_batch_output(
+    target,
+    source.plan_source,
+    source.batch_source,
+  )
+  defer directory.close()
+  let started = @env.now()
+  let results = []
+  let planned = source.plan.requests().length()
+  for board in source.batch.boards {
+    let trace = source.read_trace(board)
+    let report = source.plan.evaluate(trace)
+    let session = open_archive(
+      target + "/board-" + board.id,
+      source.plan_source,
+    )
+    defer session.directory.close()
+    session.finish(trace, report, planned, source.timeout_ms, mode="replay")
+    results.push(BoardResult::from_report(board.id, report))
+  }
+  finish_batch(
+    directory,
+    target,
+    source.batch.name,
+    results,
+    started,
+    source.timeout_ms,
+    "replay",
+  )
+}

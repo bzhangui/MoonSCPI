@@ -62,6 +62,7 @@ async fn RunArchive::finish(
   report : @scpi.Report,
   planned : Int32,
   timeout_ms : Int32,
+  mode~ : String = "capture",
 ) -> Unit {
   let json = report.to_json()
   write_artifact(
@@ -75,6 +76,7 @@ async fn RunArchive::finish(
     Map([
       ("format", Json("moonscpi-session-v1")),
       ("tool_version", Json(VERSION)),
+      ("mode", Json(mode)),
       ("started_unix_ms", Json(self.started_unix_ms.to_double())),
       ("finished_unix_ms", Json(@env.now().to_double())),
       (

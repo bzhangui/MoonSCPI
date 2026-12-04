@@ -43,11 +43,13 @@ fn batch_summary(
   errors : Int32,
   started : UInt64,
   timeout_ms : Int32,
+  mode : String,
 ) -> Json {
   Json::object(
     Map([
       ("format", Json("moonscpi-batch-v1")),
       ("tool_version", Json(VERSION)),
+      ("mode", Json(mode)),
       ("name", Json(name)),
       ("started_unix_ms", Json(started.to_double())),
       ("finished_unix_ms", Json(@env.now().to_double())),

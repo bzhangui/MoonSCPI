@@ -6,6 +6,7 @@ const HELP =
   #|moonscpi check PLAN
   #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv] [--output-dir NEW_DIR]
   #|moonscpi batch PLAN BATCH NEW_DIR [--timeout-ms N]
+  #|moonscpi batch-replay ARCHIVE NEW_DIR
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -145,6 +146,7 @@ async fn run(args : ArrayView[String]) -> Int32 {
       let options = run_options(rest, false)
       run_batch(plan_path, batch_path, folder, options.timeout_ms)
     }
+    ["batch-replay", archive, folder] => replay_batch(archive, folder)
     ["run" | "capture" as action, path, host, port, .. rest] => {
       let options = run_options(rest, action == "run")
       let port = number(port, "port", 65535)

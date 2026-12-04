@@ -384,12 +384,47 @@ def check_batch(binary, artifacts, root):
     assert "query 3 :MEAS:CURR?" in summary["boards"][0]["failure"]
     assert cases[0].find("error").text == summary["boards"][0]["failure"]
     shutil.copytree(folder, artifacts / "batch", dirs_exist_ok=True)
+    check_batch_replay(binary, root, folder, summary)
 
     _, result = call_batch(binary, root, plan, [limit, POWER], 2, "batch-limit")
     assert [item["status"] for item in result["boards"]] == [2, 0]
     _, result = call_batch(binary, root, plan, [POWER], 0, "batch-pass")
     assert result["passed"] == 1
     print("PASS batch: runs after timeout and limit, archives all boards, validates JUnit and exits 0/1/2")
+
+
+def check_batch_replay(binary, root, source, expected):
+    recorded = root / "recorded"
+    shutil.copytree(source, recorded)
+    # Later edits to a saved verdict must not change raw-data replay.
+    (recorded / "board-002" / "report.json").write_text("{}", encoding="utf-8")
+    stale = dict(expected, status=0, passed=3)
+    (recorded / "summary.json").write_text(json.dumps(stale), encoding="utf-8")
+    output = root / "replayed"
+    result = call(binary, "batch-replay", recorded, output, status=1)
+    summary = json.loads(result.stdout)
+    assert summary == json.loads((output / "summary.json").read_bytes())
+    assert summary["mode"] == "replay" and summary["boards"] == expected["boards"]
+    assert (output / "junit.xml").read_bytes() == (source / "junit.xml").read_bytes()
+    for item in summary["boards"]:
+        fresh = output / item["archive"]
+        original = source / item["archive"]
+        for file in ("trace.json", "report.json", "report.csv"):
+            assert (fresh / file).read_bytes() == (original / file).read_bytes()
+        assert json.loads((fresh / "session.json").read_bytes())["mode"] == "replay"
+    call(binary, "batch-replay", source, output, status=1)
+
+    (recorded / "board-003" / "plan.json").write_text("{}", encoding="utf-8")
+    incomplete = root / "incomplete"
+    error = call(binary, "batch-replay", recorded, incomplete, status=1)
+    assert "board plan does not match" in error.stderr
+    assert not (incomplete / "summary.json").exists()
+
+    stale["boards"][0]["archive"] = "../board-001"
+    (recorded / "summary.json").write_text(json.dumps(stale), encoding="utf-8")
+    error = call(binary, "batch-replay", recorded, root / "unexpected", status=1)
+    assert "batch completion marker does not match board" in error.stderr
+    print("PASS offline batch replay: raw responses override cached verdicts, invalid input stays incomplete")
 
 
 def check_batch_preflight(binary, root):
