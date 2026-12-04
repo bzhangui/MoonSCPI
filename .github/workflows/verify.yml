@@ -68,6 +68,13 @@ jobs:
           $approved = (Get-Content -Raw examples/approved-baseline.sha256).Trim()
           moon run --release --target native cmd/moonscpi -- bundle-gate _build/demo/gate/pass.zip --baseline-sha256 $approved --junit _build/demo/gate/ci-pass.xml
           exit $LASTEXITCODE
+      - name: Enforce approved baseline catalog
+        shell: pwsh
+        run: |
+          moon run --release --target native cmd/moonscpi -- bundle-gate _build/demo/gate/catalog-regular.zip --catalog examples/baseline-catalog.json --board-model RailBoard --hardware-revision A --junit _build/demo/gate/ci-catalog-regular.xml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          moon run --release --target native cmd/moonscpi -- bundle-gate _build/demo/gate/catalog-pro.zip --catalog examples/baseline-catalog.json --board-model RailBoard-Pro --hardware-revision B --junit _build/demo/gate/ci-catalog-pro.xml
+          exit $LASTEXITCODE
       - run: python scripts/package_smoke.py
       - name: Retain simulated gate evidence
         if: always()

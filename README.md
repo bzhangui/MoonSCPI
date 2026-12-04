@@ -1,6 +1,6 @@
 # MoonSCPI
 
-MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。整批回放和基线对比可直接读取原始响应。证据 ZIP 支持离线复算，CI 门禁按已批准基线核验候选证据并生成逐板 JUnit 报告。
+MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。整批回放和基线对比可直接读取原始响应。证据 ZIP 支持离线复算。CI 门禁可按板卡型号、硬件修订和仪器固件匹配已批准基线，并生成逐板 JUnit 报告。
 
 ## 构建和复现
 
@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.6.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装带 CI 回归门禁的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
+在 v0.7.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装支持多基线目录的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
 
 ```sh
 moonscpi check examples/scope.json
@@ -83,14 +83,22 @@ moonscpi bundle-verify _build/lot-evidence.zip --extract _build/verified-evidenc
 
 ## CI 回归门禁
 
-联调脚本生成候选证据后，可在 PowerShell 中运行仓库的固定基线门禁。报告文件使用新名称。
+联调脚本生成候选证据后，可按板卡与硬件修订使用仓库的基线目录。门禁从候选原始响应复算仪器厂商、型号和固件，与板卡信息一同匹配批准记录。报告文件使用新名称。
+
+```sh
+moonscpi bundle-gate _build/demo/gate/catalog-regular.zip --catalog examples/baseline-catalog.json --board-model RailBoard --hardware-revision A --junit _build/catalog-checked.xml
+```
+
+门禁退出码 `0` 表示通过，`2` 表示回归，`1` 表示证据、配置或可比性问题。JSON 和 JUnit 记录通过策略核验的目录项与基线指纹。两套可复现配置、批准步骤和接入边界见[基线目录使用指南](docs/baseline-catalog.md)。
+
+已有固定指纹的流水线也可在 PowerShell 中使用原命令。
 
 ```powershell
 $approved = (Get-Content -Raw examples/approved-baseline.sha256).Trim()
 moonscpi bundle-gate _build/demo/gate/pass.zip --baseline-sha256 $approved --junit _build/demo/gate/checked.xml
 ```
 
-门禁退出码 `0` 表示通过，`2` 表示回归，`1` 表示证据、配置或可比性问题。JUnit 报告可定位到板卡与证据文件。[基线批准与 CI 接入指南](docs/ci-gate.md)
+固定指纹的计算和 JUnit 判定规则见[基线批准与 CI 接入指南](docs/ci-gate.md)。
 
 ## 测试与实现范围
 
