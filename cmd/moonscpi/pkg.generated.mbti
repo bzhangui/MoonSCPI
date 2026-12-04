@@ -9,6 +9,8 @@ type UsageError
 // Types and methods
 type BatchArchive
 
+type BatchDiff
+
 type BoardResult
 
 type RunArchive

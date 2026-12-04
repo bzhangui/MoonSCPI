@@ -325,15 +325,17 @@ def check_keysight_profile(binary, artifacts, root):
     print("PASS v0.1.0 capture replays unchanged")
 
 
-def call_batch(binary, root, plan, cases, status, label):
+def call_batch(binary, root, plan, cases, status, label, ids=None):
     manifest = json.loads((ROOT / "examples" / "batch-three-boards.json").read_bytes())
     manifest["name"] = '电源批次 <&> "QA"'
     manifest["boards"] = manifest["boards"][:len(cases)]
     config = root / f"{label}.json"
     folder = root / label
     with fixture(cases) as (host, port):
-        for item in manifest["boards"]:
+        for index, item in enumerate(manifest["boards"]):
             item.update(host=host, port=port)
+            if ids is not None:
+                item["id"] = ids[index]
         config.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         result = call(binary, "batch", plan, config, folder, "--timeout-ms", 500, status=status)
     summary = json.loads((folder / "summary.json").read_bytes())
@@ -459,6 +461,72 @@ def check_batch_preflight(binary, root):
     print("PASS batch preflight: duplicate/path/port validation and no overwrite before network access")
 
 
+def read_diff(binary, before, after, output, status, *flags):
+    result = call(binary, "batch-diff", before, after, output, *flags, status=status)
+    summary = json.loads(result.stdout)
+    assert summary == json.loads((output / "summary.json").read_bytes())
+    assert summary["format"] == "moonscpi-batch-diff-v1" and summary["status"] == status
+    details = [json.loads((output / row["report"]).read_bytes()) for row in summary["boards"]]
+    for row, detail in zip(summary["boards"], details, strict=True):
+        assert (row["id"], row["status"]) == (detail["id"], detail["status"])
+    return summary, details
+
+
+def check_batch_diff(binary, artifacts, root):
+    plan = ROOT / "examples" / "power.json"
+    tolerance = ROOT / "examples" / "tolerances.json"
+    before, _ = call_batch(binary, root, plan, [POWER, POWER, POWER], 0, "baseline",
+                           ids=["Bench-A", "Bench-B", "Bench-C"])
+    limit = POWER[:2] + [(POWER[2][0], b"0.80\n")]
+    timeout = POWER[:2] + [(POWER[2][0], None)]
+    within = [POWER[0], (POWER[1][0], b"4.985\n"), POWER[2]]
+    after, _ = call_batch(binary, root, plan, [timeout, within, limit], 1, "current",
+                          ids=["bench-c", "bench-a", "bench-b"])
+    saved_before = (artifacts / "diff-baseline").resolve()
+    saved_after = (artifacts / "diff-current").resolve()
+    shutil.copytree(before, saved_before, dirs_exist_ok=True)
+    shutil.copytree(after, saved_after, dirs_exist_ok=True)
+    output = root / "diff"
+    summary, details = read_diff(binary, saved_before, saved_after, output, 1,
+                                 "--tolerances", tolerance)
+    assert [summary[k] for k in ("passed", "changed", "incomparable")] == [1, 1, 1]
+    assert [row["id"] for row in details] == ["Bench-A", "Bench-B", "Bench-C"]
+    first, second, third = details
+    assert first["current"]["trace"] == "board-bench-a/trace.json"
+    assert first["readings"]["stable"] == 1 and first["readings"]["within_tolerance"] == 1
+    assert math.isclose(first["readings"]["details"][0]["delta"], 0.005, abs_tol=1e-12)
+    change = second["readings"]["details"][0]
+    assert change["exceeds_tolerance"] and change["verdict_changed"]
+    assert math.isclose(change["delta"], 0.55) and change["tolerance"] == .02
+    assert third["reason"] == "measurement_error" and third["readings"]["incomparable"] == 1
+    assert third["readings"]["details"][0]["reason"] == "missing_current"
+    assert (output / "tolerances.json").read_bytes() == tolerance.read_bytes()
+    shutil.copytree(output, artifacts / "diff", dirs_exist_ok=True)
+
+    unchanged, _ = read_diff(binary, before, before, root / "same", 0)
+    assert unchanged["passed"] == 3
+    strict_plan = json.loads(plan.read_bytes())
+    strict_plan["steps"][1]["max"] = 0.20
+    stricter = root / "stricter.json"
+    stricter.write_text(json.dumps(strict_plan), encoding="utf-8")
+    old, _ = call_batch(binary, root, plan, [POWER], 0, "old single")
+    stricter_archive, _ = call_batch(binary, root, stricter, [POWER], 2, "strict")
+    _, verdict_details = read_diff(binary, old, stricter_archive, root / "verdict", 2)
+    verdict = verdict_details[0]["readings"]["details"][0]
+    assert verdict["delta"] == 0 and verdict["verdict_changed"] and not verdict["exceeds_tolerance"]
+    _, missing = read_diff(binary, before, old, root / "missing boards", 1)
+    assert [row["reason"] for row in missing] == ["missing_current_board"] * 3 + [
+        "missing_baseline_board"
+    ]
+    invalid_tolerance = root / "invalid tolerance.json"
+    invalid_tolerance.write_text('{"V":-0.01}', encoding="utf-8")
+    rejected = root / "invalid diff"
+    diagnostic = call(binary, "batch-diff", before, after, rejected,
+                      "--tolerances", invalid_tolerance, status=1)
+    assert "finite nonnegative" in diagnostic.stderr and not rejected.exists()
+    print("PASS batch diff: reorders IDs, tolerances by unit, verdict-only change, missing board/reading and exits 0/1/2")
+
+
 def find_binary():
     build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
     for name in ("moonscpi.exe", "moonscpi"):
@@ -486,6 +554,7 @@ def main():
         check_keysight_profile(binary, args.artifacts, root)
         check_batch(binary, args.artifacts, root)
         check_batch_preflight(binary, root)
+        check_batch_diff(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

@@ -83,6 +83,7 @@ pub fn Mode::name(Self) -> String
 pub struct Plan {
   // private fields
 }
+pub fn Plan::compare_readings(Self, Self, ArrayView[Reading], ArrayView[Reading], Tolerances) -> ReadingsDiff
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::requests(Self) -> Array[Request]
@@ -98,6 +99,16 @@ pub(all) struct Reading {
   unit : String
   passed : Bool
 }
+
+pub struct ReadingsDiff {
+  mut stable : Int32
+  mut within_tolerance : Int32
+  mut beyond_tolerance : Int32
+  mut verdict_changes : Int32
+  mut incomparable : Int32
+  // private fields
+}
+pub fn ReadingsDiff::to_json(Self) -> @json.Json
 
 pub struct Report {
   plan : String
@@ -132,6 +143,12 @@ pub(all) enum Terminator {
   LF
   CRLF
 }
+
+pub struct Tolerances {
+  // private fields
+}
+pub fn Tolerances::exact() -> Self
+pub fn Tolerances::parse(StringView) -> Self raise ScpiError
 
 pub(all) struct Trace {
   exchanges : Array[Exchange]

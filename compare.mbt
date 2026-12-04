@@ -1,0 +1,206 @@
+///|
+pub struct Tolerances {
+  priv by_unit : Map[String, Double]
+}
+
+///|
+pub fn Tolerances::exact() -> Tolerances {
+  { by_unit: Map([]), }
+}
+
+///|
+/// Read absolute tolerance by unit. Omitted units compare exactly.
+pub fn Tolerances::parse(text : StringView) -> Tolerances raise ScpiError {
+  let value = @json.parse(text, reject_duplicate_keys=true) catch {
+    error => raise PlanError(error.to_string())
+  }
+  let fields = object(value, "tolerances")
+  guard fields.length() <= 64 else {
+    raise PlanError("tolerances must have at most 64 units")
+  }
+  let by_unit = Map([])
+  for unit, entry in fields {
+    guard unit.length() <= 240 &&
+      unit.iter().all(char => char.to_int() >= 32 && char.to_int() != 127) &&
+      entry is Number(tolerance, repr=_) &&
+      tolerance >= 0.0 &&
+      !tolerance.is_inf() else {
+      raise PlanError(
+        "each tolerance must be a finite nonnegative number by unit",
+      )
+    }
+    by_unit[unit] = tolerance
+  }
+  { by_unit, }
+}
+
+///|
+pub struct ReadingsDiff {
+  mut stable : Int32
+  mut within_tolerance : Int32
+  mut beyond_tolerance : Int32
+  mut verdict_changes : Int32
+  mut incomparable : Int32
+  priv details : Array[Json]
+}
+
+///|
+pub fn ReadingsDiff::to_json(self : ReadingsDiff) -> Json {
+  Json::object(
+    Map([
+      ("stable", Json(self.stable)),
+      ("within_tolerance", Json(self.within_tolerance)),
+      ("beyond_tolerance", Json(self.beyond_tolerance)),
+      ("verdict_changes", Json(self.verdict_changes)),
+      ("incomparable", Json(self.incomparable)),
+      ("details", Json::array(self.details)),
+    ]),
+  )
+}
+
+///|
+fn reading_value(reading : Reading) -> Json {
+  Json::object(
+    Map([
+      ("unit", Json(reading.unit)),
+      ("value", Json(reading.value)),
+      ("seconds", reading.seconds.map(n => Json(n)).unwrap_or(Json::null())),
+      ("passed", Json(reading.passed)),
+    ]),
+  )
+}
+
+///|
+fn ReadingsDiff::skip(
+  self : ReadingsDiff,
+  step : String,
+  index : Int32,
+  before : Reading?,
+  after : Reading?,
+  reason : String,
+) -> Unit {
+  self.incomparable += 1
+  self.details.push(
+    Json::object(
+      Map([
+        ("step", Json(step)),
+        ("index", Json(index)),
+        ("baseline", before.map(reading_value).unwrap_or(Json::null())),
+        ("current", after.map(reading_value).unwrap_or(Json::null())),
+        ("reason", Json(reason)),
+      ]),
+    ),
+  )
+}
+
+///|
+fn ReadingsDiff::compare_pair(
+  self : ReadingsDiff,
+  before : Reading,
+  after : Reading,
+  tolerance : Double,
+  same_commands : Bool,
+) -> Unit {
+  let delta = after.value - before.value
+  let reason = if before.unit != after.unit {
+    Some("unit_changed")
+  } else if !same_commands {
+    Some("query_changed")
+  } else if before.seconds != after.seconds {
+    Some("time_changed")
+  } else if delta.is_inf() || delta.is_nan() {
+    Some("non_finite_delta")
+  } else {
+    None
+  }
+  if reason is Some(message) {
+    self.skip(before.step, before.index, Some(before), Some(after), message)
+    return
+  }
+  let verdict_changed = before.passed != after.passed
+  let exceeds = delta.abs() > tolerance
+  if verdict_changed {
+    self.verdict_changes += 1
+  }
+  if exceeds {
+    self.beyond_tolerance += 1
+  } else if delta != 0.0 {
+    self.within_tolerance += 1
+  } else if !verdict_changed {
+    self.stable += 1
+    return
+  }
+  self.details.push(
+    Json::object(
+      Map([
+        ("step", Json(before.step)),
+        ("index", Json(before.index)),
+        ("baseline", reading_value(before)),
+        ("current", reading_value(after)),
+        ("delta", Json(delta)),
+        ("tolerance", Json(tolerance)),
+        ("exceeds_tolerance", Json(exceeds)),
+        ("verdict_changed", Json(verdict_changed)),
+      ]),
+    ),
+  )
+}
+
+///|
+fn Plan::step_queries(self : Plan) -> Map[String, (String, String?)] {
+  let commands = Map([])
+  for step in self.steps {
+    match step {
+      Scalar(name~, query~, ..) => commands[name] = (query, None)
+      Waveform(name~, query~, preamble~, ..) =>
+        commands[name] = (query, Some(preamble))
+    }
+  }
+  commands
+}
+
+///|
+/// Match by step and sample index. Compare numeric values only for the same query,
+/// unit and sample time. Each view must come from evaluation of its matching plan.
+pub fn Plan::compare_readings(
+  self : Plan,
+  candidate : Plan,
+  baseline : ArrayView[Reading],
+  current : ArrayView[Reading],
+  tolerances : Tolerances,
+) -> ReadingsDiff {
+  let changes = {
+    stable: 0,
+    within_tolerance: 0,
+    beyond_tolerance: 0,
+    verdict_changes: 0,
+    incomparable: 0,
+    details: [],
+  }
+  let baseline_queries = self.step_queries()
+  let current_queries = candidate.step_queries()
+  let remaining = Map([])
+  for row in current {
+    remaining[(row.step, row.index)] = row
+  }
+  for row in baseline {
+    let key = (row.step, row.index)
+    if remaining.get(key) is Some(after) {
+      remaining.remove(key)
+      changes.compare_pair(
+        row,
+        after,
+        tolerances.by_unit.get(row.unit).unwrap_or(0.0),
+        baseline_queries.get(row.step) == current_queries.get(row.step),
+      )
+    } else {
+      changes.skip(row.step, row.index, Some(row), None, "missing_current")
+    }
+  }
+  for row in current {
+    if remaining.contains((row.step, row.index)) {
+      changes.skip(row.step, row.index, None, Some(row), "missing_baseline")
+    }
+  }
+  changes
+}
