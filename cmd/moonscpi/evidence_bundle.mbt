@@ -42,7 +42,7 @@ async fn EvidenceWriter::load_source(
 }
 
 ///|
-async fn write_evidence_zip(path : String, data : Bytes) -> Unit {
+async fn write_file_atomically(path : String, data : Bytes) -> Unit {
   let partial = path + ".part"
   let file = @fs.open(
     partial[:],
@@ -100,8 +100,8 @@ async fn pack_evidence(
     max_output_bytes=MAX_EVIDENCE_BYTES,
     fast_store=true,
   )
-  write_evidence_zip(output, zip)
-  line(evidence_result("created", writer.records.length(), status).stringify())
+  write_file_atomically(output, zip)
+  line(evidence_result("created", manifest, status).stringify())
   0
 }
 
@@ -178,19 +178,34 @@ async fn extract_evidence(
 }
 
 ///|
-fn evidence_result(action : String, files : Int32, diff_status : Int32) -> Json {
+fn evidence_result(
+  action : String,
+  manifest : EvidenceManifest,
+  diff_status : Int32,
+) -> Json {
   Json::object(
     Map([
       ("action", Json(action)),
       ("format", Json("moonscpi-evidence-v1")),
-      ("files", Json(files)),
+      ("files", Json(manifest.files.length())),
       ("diff_status", Json(diff_status)),
+      ("baseline_sha256", Json(manifest.baseline_sha256())),
     ]),
   )
 }
 
 ///|
-async fn verify_evidence(path : String, extract : String?) -> Int32 {
+struct VerifiedEvidence {
+  files : Map[String, Bytes]
+  manifest : EvidenceManifest
+  diff_status : Int32
+}
+
+///|
+async fn inspect_evidence(
+  path : String,
+  emit : async (String, Json) -> Unit,
+) -> VerifiedEvidence {
   let bytes = read_bytes(path, MAX_EVIDENCE_BYTES)
   let files = read_evidence_zip(bytes[:])
   let reader = { files, visited: Map([]), }
@@ -208,7 +223,10 @@ async fn verify_evidence(path : String, extract : String?) -> Int32 {
     "baseline",
     "current",
     manifest.tool_version,
-    (file, report) => reader.match_report("comparison/" + file, report),
+    (file, report) => {
+      reader.match_report("comparison/" + file, report)
+      emit(file, report)
+    },
   )
   reader.match_report("comparison/summary.json", summary)
   for file in manifest.files {
@@ -216,9 +234,17 @@ async fn verify_evidence(path : String, extract : String?) -> Int32 {
       raise UsageError("unexpected evidence file: " + file.path)
     }
   }
+  { files, manifest, diff_status: status, }
+}
+
+///|
+async fn verify_evidence(path : String, extract : String?) -> Int32 {
+  let verified = inspect_evidence(path, (_, _) => ())
   if extract is Some(target) {
-    extract_evidence(files, manifest, target)
+    extract_evidence(verified.files, verified.manifest, target)
   }
-  line(evidence_result("verified", manifest.files.length(), status).stringify())
+  line(
+    evidence_result("verified", verified.manifest, verified.diff_status).stringify(),
+  )
   0
 }

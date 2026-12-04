@@ -535,6 +535,18 @@ def rewrite_bundle(target, payload):
             bundle.writestr(name, data)
 
 
+def approved_fingerprint(manifest):
+    pinned = sorted(
+        (entry for entry in manifest["files"]
+         if entry["path"].startswith("baseline/") or entry["path"] == "comparison/tolerances.json"),
+        key=lambda entry: entry["path"],
+    )
+    canonical = "moonscpi-baseline-v1\n" + "".join(
+        f'{entry["sha256"]} {entry["size"]} {entry["path"]}\n' for entry in pinned
+    )
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
 def check_evidence_bundle(binary, artifacts, root):
     source = (artifacts / "diff-baseline").resolve()
     current = (artifacts / "diff-current").resolve()
@@ -551,6 +563,7 @@ def check_evidence_bundle(binary, artifacts, root):
     manifest = json.loads(payload["manifest.json"])
     assert manifest["format"] == "moonscpi-evidence-v1"
     assert len(manifest["files"]) == created["files"] == len(payload) - 1
+    assert created["baseline_sha256"] == approved_fingerprint(manifest)
     for entry in manifest["files"]:
         data = payload[entry["path"]]
         assert entry["path"] != "manifest.json"

@@ -25,6 +25,8 @@ type RunArchive
 
 type RunOptions
 
+type VerifiedEvidence
+
 // Type aliases
 
 // Traits

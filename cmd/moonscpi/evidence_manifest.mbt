@@ -12,6 +12,42 @@ struct EvidenceManifest {
 }
 
 ///|
+fn valid_sha256(digest : String) -> Bool {
+  digest.length() == 64 &&
+  digest
+  .iter()
+  .all(char => (char >= '0' && char <= '9') || (char >= 'a' && char <= 'f'))
+}
+
+///|
+fn compare_evidence_paths(left : String, right : String) -> Int32 {
+  for pair in left.iter().zip(right.iter()) {
+    let (first, second) = pair
+    if first != second {
+      return first.to_int() - second.to_int()
+    }
+  }
+  left.length().compare(right.length())
+}
+
+///|
+fn EvidenceManifest::baseline_sha256(self : EvidenceManifest) -> String {
+  let pinned = self.files.filter(file => {
+    file.path.has_prefix("baseline/") ||
+    file.path == "comparison/tolerances.json"
+  })
+  pinned.sort_by((left, right) => compare_evidence_paths(left.path, right.path))
+  let canonical = StringBuilder()
+  canonical.write_string("moonscpi-baseline-v1\n")
+  for file in pinned {
+    canonical.write_string(
+      file.digest + " " + file.size.to_string() + " " + file.path + "\n",
+    )
+  }
+  sha256(@utf8.encode(canonical.to_string()[:])[:])
+}
+
+///|
 fn EvidenceManifest::to_json(self : EvidenceManifest) -> Json {
   let entries = self.files.map(file => {
     Json::object(
@@ -57,10 +93,7 @@ fn EvidenceManifest::parse(text : String) -> EvidenceManifest raise UsageError {
       size <= MAX_EVIDENCE_BYTES.to_double() &&
       size.to_int().to_double() == size &&
       fields.get("sha256") is Some(String(digest)) &&
-      digest.length() == 64 &&
-      digest
-      .iter()
-      .all(char => (char >= '0' && char <= '9') || (char >= 'a' && char <= 'f')) else {
+      valid_sha256(digest) else {
       raise UsageError("invalid evidence manifest file record")
     }
     let key = path.to_lower()
