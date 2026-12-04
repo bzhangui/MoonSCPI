@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.8.0"
+const VERSION = "0.9.0"
 
 ///|
 const HELP =
@@ -15,6 +15,13 @@ const HELP =
   #|moonscpi probe HOST PORT [--timeout-ms N]
   #|moonscpi job-run JOB --catalog JSON --output-dir NEW_DIR
   #|moonscpi job-verify ARCHIVE --catalog JSON
+  #|moonscpi job-start JOB --catalog JSON --workspace NEW_DIR [--parallel N]
+  #|moonscpi job-resume WORKSPACE --catalog JSON [--parallel N]
+  #|moonscpi job-retest WORKSPACE GROUP BOARD --catalog JSON
+  #|moonscpi job-snapshot WORKSPACE --catalog JSON --output-dir NEW_DIR
+  #|moonscpi job-pack ARCHIVE --catalog JSON --output NEW_ZIP
+  #|moonscpi job-verify-zip ZIP --catalog JSON
+  #|moonscpi job-compare BEFORE AFTER --catalog JSON
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -159,6 +166,20 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["job-run", job, "--catalog", catalog, "--output-dir", folder] =>
       run_job(job, catalog, folder)
     ["job-verify", folder, "--catalog", catalog] => verify_job(folder, catalog)
+    ["job-start", job, "--catalog", catalog, "--workspace", folder, .. rest] =>
+      start_recoverable_job(job, catalog, folder, job_workers(rest))
+    ["job-resume", folder, "--catalog", catalog, .. rest] =>
+      resume_recoverable_job(folder, catalog, job_workers(rest), None)
+    ["job-retest", folder, group, board, "--catalog", catalog] =>
+      resume_recoverable_job(folder, catalog, 1, Some((group, board)))
+    ["job-snapshot", folder, "--catalog", catalog, "--output-dir", destination] =>
+      snapshot_workbench(folder, catalog, destination)
+    ["job-pack", folder, "--catalog", catalog, "--output", zip] =>
+      pack_job_proof(folder, catalog, zip)
+    ["job-verify-zip", zip, "--catalog", catalog] =>
+      verify_job_zip(zip, catalog)
+    ["job-compare", before, after, "--catalog", catalog] =>
+      compare_jobs(before, after, catalog)
     ["batch", plan_path, batch_path, folder, .. rest] => {
       guard !folder.trim().is_empty() && !folder.has_prefix("--") else {
         raise UsageError("batch requires a new output directory")

@@ -51,6 +51,8 @@ type JobGroup
 
 type JobGroupReport
 
+type JobProof
+
 type JobReport
 
 type JobRow
@@ -60,6 +62,8 @@ type RunArchive
 type RunOptions
 
 type VerifiedEvidence
+
+type Workbench
 
 // Type aliases
 

@@ -222,6 +222,14 @@ async fn inspect_evidence(
   emit : async (String, Json) -> Unit,
 ) -> VerifiedEvidence {
   let bytes = read_bytes(path, MAX_EVIDENCE_BYTES)
+  inspect_evidence_bytes(bytes, emit)
+}
+
+///|
+async fn inspect_evidence_bytes(
+  bytes : Bytes,
+  emit : async (String, Json) -> Unit,
+) -> VerifiedEvidence {
   let files = read_evidence_zip(bytes[:])
   let reader = { files, visited: Map([]), }
   let manifest_bytes = reader.get("manifest.json", 2097152)

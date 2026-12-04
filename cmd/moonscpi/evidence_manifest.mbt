@@ -48,7 +48,10 @@ fn EvidenceManifest::baseline_sha256(self : EvidenceManifest) -> String {
 }
 
 ///|
-fn EvidenceManifest::to_json(self : EvidenceManifest) -> Json {
+fn EvidenceManifest::to_json(
+  self : EvidenceManifest,
+  format~ : String = "moonscpi-evidence-v1",
+) -> Json {
   let entries = self.files.map(file => {
     Json::object(
       Map([
@@ -60,7 +63,7 @@ fn EvidenceManifest::to_json(self : EvidenceManifest) -> Json {
   })
   Json::object(
     Map([
-      ("format", Json("moonscpi-evidence-v1")),
+      ("format", Json(format)),
       ("tool_version", Json(self.tool_version)),
       ("files", Json::array(entries)),
     ]),
@@ -68,8 +71,11 @@ fn EvidenceManifest::to_json(self : EvidenceManifest) -> Json {
 }
 
 ///|
-fn EvidenceManifest::parse(text : String) -> EvidenceManifest raise UsageError {
-  let root = parse_marker(text, "manifest.json", "moonscpi-evidence-v1")
+fn EvidenceManifest::parse(
+  text : String,
+  format~ : String = "moonscpi-evidence-v1",
+) -> EvidenceManifest raise UsageError {
+  let root = parse_marker(text, "manifest.json", format)
   guard root.length() == 3 &&
     root.get("tool_version") is Some(String(tool_version)) &&
     tool_version.length() <= 32 &&

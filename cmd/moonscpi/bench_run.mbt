@@ -59,6 +59,44 @@ async fn capture_job_group(
   folder : String,
   timeout_ms : Int32,
 ) -> Unit {
+  assemble_job_group(group, template, baseline, folder, timeout_ms, board => {
+    capture_job_trace(group, baseline.plan, board, timeout_ms)
+  })
+}
+
+///|
+async fn capture_job_trace(
+  group : JobGroup,
+  plan : @scpi.Plan,
+  board : @scpi.Board,
+  timeout_ms : Int32,
+) -> @scpi.Trace {
+  let expected = group.approval.selector.instrument
+  @runner.capture_checked(
+    plan,
+    board.host,
+    identity => {
+      check_instrument(
+        parse_instrument_version(Some(identity), "*IDN?"),
+        expected,
+      ) catch {
+        GatePolicyError(message) => raise @scpi.MeasurementError(message)
+      }
+    },
+    port=board.port,
+    timeout_ms~,
+  )
+}
+
+///|
+async fn assemble_job_group(
+  group : JobGroup,
+  template : VerifiedEvidence,
+  baseline : BatchArchive,
+  folder : String,
+  timeout_ms : Int32,
+  get_trace : async (@scpi.Board) -> @scpi.Trace,
+) -> Unit {
   let destination = folder + "/" + group.folder()
   let group_directory = new_output_directory(destination)
   defer group_directory.close()
@@ -74,27 +112,13 @@ async fn capture_job_group(
   write_artifact(directory, "batch.json", group.batch_source)
   let started = @env.now()
   let results = []
-  let expected = group.approval.selector.instrument
   for board in group.batch.boards {
     let session = open_archive(
       current + "/board-" + board.id,
       baseline.plan_source,
     )
     defer session.directory.close()
-    let trace = @runner.capture_checked(
-      baseline.plan,
-      board.host,
-      identity => {
-        check_instrument(
-          parse_instrument_version(Some(identity), "*IDN?"),
-          expected,
-        ) catch {
-          GatePolicyError(message) => raise @scpi.MeasurementError(message)
-        }
-      },
-      port=board.port,
-      timeout_ms~,
-    )
+    let trace = get_trace(board)
     let report = baseline.plan.evaluate(trace)
     session.finish(trace, report, baseline.plan.requests().length(), timeout_ms)
     results.push(BoardResult::from_report(board.id, report))
@@ -156,37 +180,43 @@ async fn run_job(job_path : String, catalog : String, folder : String) -> Int32 
     let baseline = validate_baseline(group, evidence)
     capture_job_group(group, evidence, baseline, folder, job.timeout_ms)
   }
-  let report = derive_job_report(job, folder, bytes)
-  write_artifact(directory, "report.html", report.html())
-  write_artifact(directory, "summary.csv", report.csv())
-  publish_manifest(directory, folder, "summary.json", report.json())
+  let report = derive_job_report(job, bytes, job_reader(folder))
+  write_job_report(directory, folder, report)
   line(report.json().stringify())
   report.status()
 }
 
 ///|
+async fn write_job_report(
+  directory : @fs.Directory,
+  folder : String,
+  report : JobReport,
+) -> Unit {
+  write_artifact(directory, "report.html", report.html())
+  write_artifact(directory, "summary.csv", report.csv())
+  publish_manifest(directory, folder, "summary.json", report.json())
+}
+
+///|
 async fn verify_job(folder : String, catalog : String) -> Int32 {
-  let bytes = read_bytes(folder + "/job.json", 262144)
-  let job = load_job(bytes, catalog)
-  guard @fs.kind((folder + "/summary.json")[:]) is Regular else {
-    raise UsageError("work order is missing summary.json")
-  }
-  let report = derive_job_report(job, folder, bytes)
-  verify_job_artifact(folder, "summary.json", json_bytes(report.json()))
-  verify_job_artifact(folder, "summary.csv", @utf8.encode(report.csv()[:]))
-  verify_job_artifact(folder, "report.html", @utf8.encode(report.html()[:]))
+  let report = load_job_proof(
+    job_reader(folder),
+    catalog,
+    with_history=@fs.exists((folder + "/attempts.json")[:]) ||
+      @fs.exists((folder + "/junit.xml")[:]),
+  )
   line(report.json().stringify())
   report.status()
 }
 
 ///|
 async fn verify_job_artifact(
-  folder : String,
+  read : JobReader,
   filename : String,
   expected : Bytes,
 ) -> Unit {
   let message = "recomputed work order does not match " + filename
-  let stored = read_bytes(folder + "/" + filename, expected.length()) catch {
+  let stored = read(filename, expected.length()) catch {
     error => raise UsageError(message + ": " + failure_message(error))
   }
   guard stored == expected else { raise UsageError(message) }

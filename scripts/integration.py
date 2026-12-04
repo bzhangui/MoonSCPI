@@ -1016,6 +1016,187 @@ def check_work_order(binary, artifacts, root):
     print("PASS work order: JSON/CSV/HTML provenance, offline relocation, damaged evidence rejection and exits 0/2/1")
 
 
+@contextmanager
+def recovery_endpoints(regular, pro):
+    """Force two endpoint lanes to overlap, then hold one interrupted session per lane."""
+    barrier = threading.Barrier(2, timeout=8)
+    paused = [threading.Event(), threading.Event()]
+    listeners = [socket.socket(), socket.socket()]
+    failures = []
+    change = regular[:2] + [(regular[2][0], b"0.30\n")]
+    scripts = [[regular, None, change, regular, regular], [pro, None, pro]]
+
+    def serve(slot, listener):
+        try:
+            for index, messages in enumerate(scripts[slot]):
+                conn, _ = listener.accept()
+                with conn, conn.makefile("rb") as commands:
+                    conn.settimeout(10)
+                    if index == 0:
+                        barrier.wait()  # A sequential implementation cannot pass this test.
+                    if messages is None:
+                        assert commands.readline(512) == IDN
+                        assert not select.select([listener], [], [], 0.1)[0], "same endpoint opened concurrently"
+                        paused[slot].set()
+                    else:
+                        for query, reply in messages:
+                            assert commands.readline(512) == query
+                            assert not select.select([listener], [], [], 0)[0], "same endpoint opened concurrently"
+                            conn.sendall(reply)
+                    try:
+                        assert commands.read(1) == b"", "unexpected extra SCPI command"
+                    except ConnectionResetError:
+                        if messages is not None:
+                            raise
+        except Exception as error:
+            failures.append(error)
+
+    threads = []
+    try:
+        for slot, listener in enumerate(listeners):
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(12)
+            worker = threading.Thread(target=serve, args=(slot, listener), daemon=True)
+            worker.start()
+            threads.append(worker)
+        yield [item.getsockname() for item in listeners], paused
+    finally:
+        for item in listeners:
+            item.close()
+        for worker in threads:
+            worker.join(timeout=13)
+        assert not any(worker.is_alive() for worker in threads)
+        if failures:
+            raise failures[0]
+
+
+def check_recoverable_jobs(binary, artifacts, root):
+    catalog = ROOT / "examples" / "baseline-catalog.json"
+    workspace = root / "resume workspace"
+    config = root / "recovery-job.json"
+    initial = root / "initial snapshot"
+    final = root / "final snapshot"
+    inputs = [root / "template-regular.zip", root / "template-pro.zip"]
+    for name, target in zip(("regular", "pro"), inputs):
+        shutil.copyfile(artifacts / "gate" / f"catalog-{name}.zip", target)
+    pro = [(IDN, b"MoonSCPI,SimPSU-Pro,SIM-2,2.0\n")] + POWER[1:]
+    expected = json.loads(catalog.read_bytes())["entries"]
+    baseline_opts = ["--catalog", catalog]
+    with recovery_endpoints(POWER, pro) as (addresses, paused):
+        groups = []
+        for (host, port), name, approval, ids, template in zip(
+            addresses, ("regular", "pro"), expected, ("ABC", "AB"), inputs,
+        ):
+            boards = [
+                dict(id=f"Bench-{board}", host=host, port=port, serial=f"={name}-{board}",
+                     dut_firmware="dut-v3" if name == "regular" and board == "A" else "dut-<v2>")
+                for board in ids
+            ]
+            groups.append(dict(id=name, baseline_id=approval["id"],
+                               baseline_zip=template.name, boards=boards))
+        config.write_text(json.dumps(dict(format="moonscpi-job-v1", work_order="WO-RECOVERY",
+                                          timeout_ms=10000, groups=groups)), encoding="utf-8")
+        process = subprocess.Popen(
+            [str(binary), "job-start", str(config), "--catalog", str(catalog),
+             "--workspace", str(workspace), "--parallel", "2"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root,
+        )
+        try:
+            assert all(event.wait(timeout=10) for event in paused), "capture did not reach both interrupted boards"
+            paths = [workspace / f"group-{name}" / "board-Bench-A/1/checkpoint.json" for name in ("regular", "pro")]
+            completed = {p: p.read_bytes() for p in paths}
+            busy = call(binary, "job-resume", workspace, *baseline_opts, status=1)
+            assert "workspace is busy" in busy.stderr
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.communicate(timeout=8)
+        assert process.returncode != 0
+        for name in ("regular", "pro"):
+            attempt = workspace / f"group-{name}" / "board-Bench-B/1"
+            assert attempt.is_dir() and not (attempt / "checkpoint.json").exists()
+        early = call(binary, "job-snapshot", workspace, *baseline_opts, "--output-dir", initial, status=1)
+        assert "resume unfinished board" in early.stderr and not initial.exists()
+        for template in inputs:
+            template.unlink()
+        result = json.loads(call(binary, "job-resume", workspace, *baseline_opts, "--parallel", 2).stdout)
+        assert (result["captured"], result["reused"]) == (3, 2)
+        result = json.loads(call(binary, "job-resume", workspace, *baseline_opts).stdout)
+        assert (result["captured"], result["reused"]) == (0, 5)
+        assert all(p.read_bytes() == data for p, data in completed.items())
+        initial_report = json.loads(call(binary, "job-snapshot", workspace, *baseline_opts,
+                                         "--output-dir", initial, status=2).stdout)
+        assert (initial_report["passed"], initial_report["regressions"], initial_report["errors"]) == (4, 1, 0)
+        prior = workspace / "group-regular/board-Bench-B/2/checkpoint.json"
+        prior_bytes = prior.read_bytes()
+        result = json.loads(call(binary, "job-retest", workspace, "regular", "Bench-B", *baseline_opts).stdout)
+        assert result["captured"] == 1 and prior.read_bytes() == prior_bytes
+        assert (workspace / "group-regular/board-Bench-B/3/checkpoint.json").exists()
+    result = json.loads(call(binary, "job-snapshot", workspace, *baseline_opts, "--output-dir", final).stdout)
+    assert result["passed"] == 5 and result["regressions"] == result["errors"] == 0
+    history = json.loads((final / "attempts.json").read_bytes())["boards"]
+    assert [len(record["attempts"]) for record in history] == [1, 3, 1, 1, 2]
+    assert history[1]["attempts"][0] is None and history[4]["attempts"][0] is None
+    assert history[1]["attempts"][1] == json.loads(prior_bytes)
+    junit = ET.parse(initial / "junit.xml").getroot()
+    assert (junit.get("tests"), junit.get("failures"), junit.get("errors")) == ("5", "1", "0")
+    assert ET.parse(final / "junit.xml").getroot().get("tests") == "5"
+    call(binary, "job-verify", initial, *baseline_opts, status=2)
+    call(binary, "job-verify", final, *baseline_opts)
+
+    relocated = root / "portable work order"
+    relocated.mkdir()
+    zipped = relocated / "proof.zip"
+    package = json.loads(call(binary, "job-pack", final, *baseline_opts, "--output", zipped).stdout)
+    assert package["sha256"] == hashlib.sha256(zipped.read_bytes()).hexdigest()
+    assert json.loads(call(binary, "job-verify-zip", zipped.name, *baseline_opts, cwd=relocated).stdout) == result
+    with zipfile.ZipFile(zipped) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    manifest = json.loads(members["manifest.json"])
+    assert manifest["format"] == "moonscpi-job-bundle-v1"
+    assert "attempts.json" in members and "junit.xml" in members and len(members) == 9
+    assert result["attempts_sha256"] == hashlib.sha256(members["attempts.json"]).hexdigest()
+    assert all(hashlib.sha256(members[entry["path"]]).hexdigest() == entry["sha256"]
+               and len(members[entry["path"]]) == entry["size"] for entry in manifest["files"])
+    corrupt = relocated / "corrupt.zip"
+    rewrite_bundle(corrupt, members | {"summary.csv": members["summary.csv"] + b"x"})
+    error = call(binary, "job-verify-zip", corrupt, *baseline_opts, status=1)
+    assert "SHA-256 mismatch: summary.csv" in error.stderr and not error.stdout
+    path = final / "attempts.json"
+    history_bytes = path.read_bytes()
+    edited = json.loads(history_bytes)
+    edited["boards"][1]["attempts"].pop()
+    path.write_text(json.dumps(edited), encoding="utf-8")
+    error = call(binary, "job-verify", final, *baseline_opts, status=1)
+    assert "does not match selected trace" in error.stderr
+    path.write_bytes(history_bytes)
+    edited["boards"][1]["attempts"] = history[1]["attempts"][1:]
+    path.write_text(json.dumps(edited), encoding="utf-8")
+    error = call(binary, "job-verify", final, *baseline_opts, status=1)
+    assert "does not match summary.json" in error.stderr
+    path.write_bytes(history_bytes)
+
+    diff = json.loads(call(binary, "job-compare", initial, zipped, *baseline_opts, status=2).stdout)
+    assert diff["before"]["pass_rate"] == 0.8 and diff["after"]["pass_rate"] == 1
+    assert diff["changed_boards"] == 1 and diff["incomparable_boards"] == 0
+    changed = [row for row in diff["boards"] if row["status"] == 2]
+    assert changed[0]["board"] == "Bench-B" and changed[0]["readings"]["beyond_tolerance"] == 1
+    mixed = json.loads(call(binary, "job-compare", artifacts / "work-order", zipped,
+                            *baseline_opts, status=1).stdout)
+    reasons = {(row["group"], row["board"]): row["reason"] for row in mixed["boards"]}
+    assert reasons[("regular", "Bench-A")] == "dut_firmware_changed"
+    assert reasons[("regular", "Bench-C")] == reasons[("pro", "Bench-A")] == "measurement_error"
+    output = artifacts / "recovery"
+    output.mkdir(exist_ok=True)
+    shutil.copyfile(zipped, output / "proof.zip")
+    shutil.copyfile(final / "junit.xml", output / "junit.xml")
+    shutil.copyfile(initial / "junit.xml", output / "before-retest.xml")
+    (output / "comparison.json").write_text(json.dumps(diff, indent=2), encoding="utf-8")
+    print("PASS recovery: actual process kill, cross-endpoint overlap, same-endpoint serialization and workspace lock")
+    print("PASS retest: preserves prior attempts, verifies relocated ZIP and JUnit, compares pass rates and measurements")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
@@ -1039,6 +1220,7 @@ def main():
         check_evidence_bundle(binary, args.artifacts, root)
         check_regression_gate(binary, args.artifacts, root)
         check_work_order(binary, args.artifacts, root)
+        check_recoverable_jobs(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

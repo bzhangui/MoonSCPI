@@ -15,6 +15,7 @@ struct JobRow {
   reason : String?
   trace : String
   comparison : String
+  trace_sha256 : String
 }
 
 ///|
@@ -22,6 +23,7 @@ struct JobGroupReport {
   group : JobGroup
   zip_sha256 : String
   boards : Array[JobRow]
+  plan : @scpi.Plan
 }
 
 ///|
@@ -29,6 +31,7 @@ struct JobReport {
   work_order : String
   job_sha256 : String
   groups : Array[JobGroupReport]
+  mut history_sha256 : String?
 }
 
 ///|
@@ -78,14 +81,17 @@ fn assess_job_board(
 ///|
 async fn derive_job_report(
   job : BenchJob,
-  folder : String,
   bytes : Bytes,
+  read : JobReader,
 ) -> JobReport {
   let groups = []
   for group in job.groups {
     let comparisons : Map[String, JobComparison] = Map([])
-    let zip = folder + "/" + group.folder() + "/evidence.zip"
-    let evidence = inspect_evidence(zip, (file, report) => {
+    let zip = group.folder() + "/evidence.zip"
+    let evidence = inspect_evidence_bytes(read(zip, MAX_EVIDENCE_BYTES), (
+      file,
+      report,
+    ) => {
       guard report is Object(fields) &&
         fields.get("id") is Some(String(id)) &&
         fields.get("status") is Some(Number(status, repr=_)) else {
@@ -129,6 +135,7 @@ async fn derive_job_report(
         trace,
         comparison,
       )
+      let trace_path = "current/board-" + board.id + "/trace.json"
       rows.push({
         board: board.id,
         dut: group.duts[board.id],
@@ -136,13 +143,24 @@ async fn derive_job_report(
         status,
         identity: raw_identification(trace),
         reason,
-        trace: "current/board-" + board.id + "/trace.json",
+        trace: trace_path,
         comparison: comparison.file,
+        trace_sha256: sha256(evidence.files[trace_path][:]),
       })
     }
-    groups.push({ group, zip_sha256: evidence.zip_sha256, boards: rows, })
+    groups.push({
+      group,
+      zip_sha256: evidence.zip_sha256,
+      boards: rows,
+      plan: current.plan,
+    })
   }
-  { work_order: job.work_order, job_sha256: sha256(bytes[:]), groups, }
+  {
+    work_order: job.work_order,
+    job_sha256: sha256(bytes[:]),
+    groups,
+    history_sha256: None,
+  }
 }
 
 ///|
@@ -218,18 +236,21 @@ fn JobGroupReport::json(self : JobGroupReport) -> Json {
 ///|
 fn JobReport::json(self : JobReport) -> Json {
   let (passed, regressions, errors) = self.counts()
-  Json::object(
-    Map([
-      ("format", Json("moonscpi-job-result-v1")),
-      ("work_order", Json(self.work_order)),
-      ("job_sha256", Json(self.job_sha256)),
-      ("status", Json(self.status())),
-      ("passed", Json(passed)),
-      ("regressions", Json(regressions)),
-      ("errors", Json(errors)),
-      ("groups", Json::array(self.groups.map(JobGroupReport::json))),
-    ]),
-  )
+  let fields = Map([
+    ("format", Json("moonscpi-job-result-v1")),
+    ("work_order", Json(self.work_order)),
+    ("job_sha256", Json(self.job_sha256)),
+    ("status", Json(self.status())),
+    ("passed", Json(passed)),
+    ("regressions", Json(regressions)),
+    ("errors", Json(errors)),
+    ("groups", Json::array(self.groups.map(JobGroupReport::json))),
+  ])
+  if self.history_sha256 is Some(digest) {
+    fields["format"] = Json("moonscpi-job-result-v2")
+    fields["attempts_sha256"] = Json(digest)
+  }
+  Json::object(fields)
 }
 
 ///|
