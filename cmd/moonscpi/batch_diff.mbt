@@ -65,7 +65,7 @@ fn compare_source(board : @scpi.Board?, report : @scpi.Report?) -> Json {
 ///|
 async fn BatchDiff::compare_board(
   self : BatchDiff,
-  directory : @fs.Directory,
+  emit : async (String, Json) -> Unit,
   id : String,
   before : @scpi.Board?,
   after : @scpi.Board?,
@@ -113,7 +113,7 @@ async fn BatchDiff::compare_board(
       ("readings", diff.to_json()),
     ]),
   )
-  write_artifact(directory, report_name, report.stringify() + "\n")
+  emit(report_name, report)
   (
     status,
     Json::object(
@@ -146,12 +146,28 @@ async fn diff_batches(
   let directory = new_output_directory(folder)
   defer directory.close()
   write_artifact(directory, "tolerances.json", tolerance_source)
+  let (status, summary) = input.compute(baseline, current, VERSION, (file, json) => {
+    write_artifact(directory, file, json.stringify() + "\n")
+  })
+  publish_manifest(directory, folder, "summary.json", summary)
+  line(summary.stringify())
+  status
+}
+
+///|
+async fn BatchDiff::compute(
+  self : BatchDiff,
+  baseline_ref : String,
+  current_ref : String,
+  version : String,
+  emit : async (String, Json) -> Unit,
+) -> (Int32, Json) {
   let boards = []
   let mut changed = 0
   let mut incomparable = 0
-  for pair in align_boards(input.baseline.batch, input.current.batch) {
+  for pair in align_boards(self.baseline.batch, self.current.batch) {
     let (id, before, after) = pair
-    let (status, board) = input.compare_board(directory, id, before, after)
+    let (status, board) = self.compare_board(emit, id, before, after)
     match status {
       1 => incomparable += 1
       2 => changed += 1
@@ -163,9 +179,9 @@ async fn diff_batches(
   let summary = Json::object(
     Map([
       ("format", Json("moonscpi-batch-diff-v1")),
-      ("tool_version", Json(VERSION)),
-      ("baseline", Json(baseline)),
-      ("current", Json(current)),
+      ("tool_version", Json(version)),
+      ("baseline", Json(baseline_ref)),
+      ("current", Json(current_ref)),
       ("status", Json(status)),
       ("passed", Json(boards.length() - changed - incomparable)),
       ("changed", Json(changed)),
@@ -173,7 +189,5 @@ async fn diff_batches(
       ("boards", Json::array(boards)),
     ]),
   )
-  publish_manifest(directory, folder, "summary.json", summary)
-  line(summary.stringify())
-  status
+  (status, summary)
 }

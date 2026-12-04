@@ -1,6 +1,6 @@
 ///|
 struct BatchArchive {
-  path : String
+  read : async (String, Int32) -> String
   plan : @scpi.Plan
   plan_source : String
   batch : @scpi.Batch
@@ -9,8 +9,11 @@ struct BatchArchive {
 }
 
 ///|
-async fn read_marker(path : String, format : String) -> Map[String, Json] {
-  let text = read_text(path, 2097152)
+fn parse_marker(
+  text : String,
+  path : String,
+  format : String,
+) -> Map[String, Json] raise UsageError {
   let value = @json.parse(text[:], reject_duplicate_keys=true) catch {
     error =>
       raise UsageError(
@@ -27,9 +30,23 @@ async fn read_marker(path : String, format : String) -> Map[String, Json] {
 
 ///|
 async fn BatchArchive::load(path : String) -> BatchArchive {
-  let marker = read_marker(path + "/summary.json", "moonscpi-batch-v1")
-  let plan_source = read_text(path + "/plan.json", 131072)
-  let batch_source = read_text(path + "/batch.json", 65536)
+  BatchArchive::load_from(path, (file, limit) => {
+    read_text(path + "/" + file, limit)
+  })
+}
+
+///|
+async fn BatchArchive::load_from(
+  path : String,
+  read : async (String, Int32) -> String,
+) -> BatchArchive {
+  let marker = parse_marker(
+    read("summary.json", 2097152),
+    path + "/summary.json",
+    "moonscpi-batch-v1",
+  )
+  let plan_source = read("plan.json", 131072)
+  let batch_source = read("batch.json", 65536)
   let plan = @scpi.Plan::parse(plan_source[:])
   let batch = @scpi.Batch::parse(batch_source[:])
   guard marker.get("timeout_ms") is Some(Number(timeout, repr=_)) &&
@@ -52,7 +69,7 @@ async fn BatchArchive::load(path : String) -> BatchArchive {
     }
   }
   {
-    path,
+    read,
     plan,
     plan_source,
     batch,
@@ -66,15 +83,18 @@ async fn BatchArchive::read_trace(
   self : BatchArchive,
   board : @scpi.Board,
 ) -> @scpi.Trace {
-  let folder = self.path + "/board-" + board.id
-  ignore(read_marker(folder + "/session.json", "moonscpi-session-v1"))
-  let snapshot = read_text(folder + "/plan.json", 131072)
+  let folder = "board-" + board.id
+  let marker = folder + "/session.json"
+  ignore(
+    parse_marker((self.read)(marker, 2097152), marker, "moonscpi-session-v1"),
+  )
+  let snapshot = (self.read)(folder + "/plan.json", 131072)
   guard snapshot == self.plan_source else {
     raise UsageError(
       "board plan does not match the batch snapshot: " + board.id,
     )
   }
-  let data = read_text(folder + "/trace.json", 12582912)
+  let data = (self.read)(folder + "/trace.json", 12582912)
   @scpi.Trace::parse(data[:])
 }
 

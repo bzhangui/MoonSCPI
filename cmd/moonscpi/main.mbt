@@ -18,7 +18,7 @@ suberror UsageError {
 }
 
 ///|
-async fn read_text(path : String, limit : Int32) -> String {
+async fn read_bytes(path : String, limit : Int32) -> Bytes {
   guard @fs.kind(path[:]) is Regular else {
     raise UsageError("expected a regular file: " + path)
   }
@@ -35,7 +35,12 @@ async fn read_text(path : String, limit : Int32) -> String {
   guard file.read_some(max_len=1) is None else {
     raise UsageError("file grew during reading: " + path)
   }
-  @utf8.decode(data[:], ignore_bom=true)
+  data
+}
+
+///|
+async fn read_text(path : String, limit : Int32) -> String {
+  @utf8.decode(read_bytes(path, limit)[:], ignore_bom=true)
 }
 
 ///|
