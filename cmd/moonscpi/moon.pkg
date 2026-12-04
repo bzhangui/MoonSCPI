@@ -3,12 +3,20 @@ import {
   "bzhangui/moonscpi/native" @runner,
   "moonbitlang/async/fs",
   "moonbitlang/async/stdio",
+  "moonbitlang/core/archive/zip",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
   "moonbitlang/core/json",
   "moonbitlang/core/string",
+  "moonbitlang/x/crypto",
 }
 
 supported_targets = "native"
 
 pkgtype(kind: "executable")
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],
+)

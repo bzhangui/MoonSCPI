@@ -8,6 +8,8 @@ const HELP =
   #|moonscpi batch PLAN BATCH NEW_DIR [--timeout-ms N]
   #|moonscpi batch-replay ARCHIVE NEW_DIR
   #|moonscpi batch-diff BASELINE CURRENT NEW_DIR [--tolerances JSON]
+  #|moonscpi bundle BASELINE CURRENT NEW_ZIP [--tolerances JSON]
+  #|moonscpi bundle-verify ZIP [--extract NEW_DIR]
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -157,6 +159,13 @@ async fn run(args : ArrayView[String]) -> Int32 {
       diff_batches(baseline, current, folder, None)
     ["batch-diff", baseline, current, folder, "--tolerances", path] =>
       diff_batches(baseline, current, folder, Some(path))
+    ["bundle", baseline, current, file] =>
+      pack_evidence(baseline, current, file, None)
+    ["bundle", baseline, current, file, "--tolerances", path] =>
+      pack_evidence(baseline, current, file, Some(path))
+    ["bundle-verify", file] => verify_evidence(file, None)
+    ["bundle-verify", file, "--extract", folder] =>
+      verify_evidence(file, Some(folder))
     ["run" | "capture" as action, path, host, port, .. rest] => {
       let options = run_options(rest, action == "run")
       let port = number(port, "port", 65535)

@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 import csv
+import hashlib
 import io
 import json
 import math
@@ -17,6 +18,7 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,10 +37,10 @@ POWER = [
 ]
 
 
-def call(binary, *args, status=0):
+def call(binary, *args, status=0, cwd=None):
     result = subprocess.run(
         [str(binary), *map(str, args)], text=True, encoding="utf-8",
-        capture_output=True, timeout=15,
+        capture_output=True, timeout=15, cwd=cwd,
     )
     assert result.returncode == status, (args, result.returncode, result.stdout, result.stderr)
     return result
@@ -527,6 +529,130 @@ def check_batch_diff(binary, artifacts, root):
     print("PASS batch diff: reorders IDs, tolerances by unit, verdict-only change, missing board/reading and exits 0/1/2")
 
 
+def rewrite_bundle(target, payload):
+    with zipfile.ZipFile(target, "w") as bundle:
+        for name, data in payload.items():
+            bundle.writestr(name, data)
+
+
+def check_evidence_bundle(binary, artifacts, root):
+    source = (artifacts / "diff-baseline").resolve()
+    current = (artifacts / "diff-current").resolve()
+    tolerance = ROOT / "examples" / "tolerances.json"
+    package = root / "evidence.zip"
+    created = json.loads(call(binary, "bundle", source, current, package,
+                              "--tolerances", tolerance).stdout)
+    assert created["action"] == "created" and created["diff_status"] == 1
+    with zipfile.ZipFile(package) as bundle:
+        assert bundle.testzip() is None
+        assert len(bundle.namelist()) == len(set(bundle.namelist()))
+        payload = {entry: bundle.read(entry) for entry in bundle.namelist()}
+        raw_info = bundle.getinfo("current/board-bench-c/trace.json")
+    manifest = json.loads(payload["manifest.json"])
+    assert manifest["format"] == "moonscpi-evidence-v1"
+    assert len(manifest["files"]) == created["files"] == len(payload) - 1
+    for entry in manifest["files"]:
+        data = payload[entry["path"]]
+        assert entry["path"] != "manifest.json"
+        assert len(data) == entry["size"] and hashlib.sha256(data).hexdigest() == entry["sha256"]
+    expect = json.loads(payload["comparison/summary.json"])
+    assert (expect["baseline"], expect["current"]) == ("baseline", "current")
+    assert payload["current/board-bench-c/trace.json"] == (
+        current / "board-bench-c" / "trace.json"
+    ).read_bytes()
+
+    relocated = root / "relocated"
+    relocated.mkdir()
+    shutil.move(package, relocated / package.name)
+    evidence = relocated / package.name
+    extracted = relocated / "extracted"
+    verified = json.loads(call(binary, "bundle-verify", evidence.name, "--extract",
+                               "extracted", cwd=relocated).stdout)
+    assert verified == dict(created, action="verified")
+    assert sorted(path.relative_to(extracted).as_posix()
+                  for path in extracted.rglob("*") if path.is_file()) == sorted(payload)
+    for file, data in payload.items():
+        assert (extracted / file).read_bytes() == data
+
+    rebuilt = relocated / "rebuilt"
+    result = call(binary, "batch-diff", "extracted/baseline", "extracted/current",
+                  "rebuilt", "--tolerances", "extracted/comparison/tolerances.json",
+                  status=1, cwd=relocated)
+    observed = json.loads(result.stdout)
+    observed.update(baseline="baseline", current="current")
+    assert observed == expect
+    for row in expect["boards"]:
+        assert (rebuilt / row["report"]).read_bytes() == payload[f'comparison/{row["report"]}']
+    call(binary, "batch-replay", "extracted/current", "replayed", status=1, cwd=relocated)
+    call(binary, "bundle-verify", evidence, "--extract", extracted, status=1)
+    shutil.copyfile(evidence, artifacts / "evidence.zip")
+    print("PASS evidence bundle: independently verified ZIP/SHA-256 and relocated replay and comparison")
+
+    raw_path = "current/board-bench-c/trace.json"
+    altered = dict(payload)
+    altered[raw_path] = payload[raw_path].replace(b"TimeoutError", b"OtherIoError", 1)
+    assert altered[raw_path] != payload[raw_path]
+    assert len(altered[raw_path]) == len(payload[raw_path])
+    tampered = root / "altered.zip"
+    rewrite_bundle(tampered, altered)
+    rejected = root / "rejected extraction"
+    result = call(binary, "bundle-verify", tampered, "--extract", rejected, status=1)
+    assert f"SHA-256 mismatch: {raw_path}" in result.stderr and not rejected.exists()
+
+    payload_bytes = bytearray(evidence.read_bytes())
+    assert raw_info.compress_type == zipfile.ZIP_STORED
+    name_size, extra_size = struct.unpack_from("<HH", payload_bytes, raw_info.header_offset + 26)
+    offset = raw_info.header_offset + 30 + name_size + extra_size
+    payload_bytes[offset] ^= 1
+    crc_bad = root / "crc.zip"
+    crc_bad.write_bytes(payload_bytes)
+    result = call(binary, "bundle-verify", crc_bad, status=1)
+    assert f"cannot read ZIP member {raw_path}:" in result.stderr and "CRC" in result.stderr
+
+    missing = dict(payload)
+    del missing[raw_path]
+    incomplete = root / "missing.zip"
+    rewrite_bundle(incomplete, missing)
+    result = call(binary, "bundle-verify", incomplete, status=1)
+    assert f"missing evidence file: {raw_path}" in result.stderr
+
+    for name, diagnostic in [
+        ("../outside.json", "unsafe ZIP member"),
+        ("baseline/PLAN.json", "duplicate ZIP member"),
+        ("comparison/extra.json", "unlisted evidence file"),
+    ]:
+        invalid = root / "unexpected.zip"
+        rewrite_bundle(invalid, payload | {name: b"{}"})
+        result = call(binary, "bundle-verify", invalid, "--extract", rejected, status=1)
+        assert diagnostic in result.stderr and name in result.stderr
+        assert not rejected.exists()
+
+    symlink = root / "symlink.zip"
+    link = zipfile.ZipInfo("comparison/link.json")
+    link.create_system = 3
+    link.external_attr = 0o120777 << 16
+    rewrite_bundle(symlink, payload)
+    with zipfile.ZipFile(symlink, "a") as archive:
+        archive.writestr(link, b"summary.json")
+    result = call(binary, "bundle-verify", symlink, "--extract", rejected, status=1)
+    assert "unsafe ZIP member: comparison/link.json" in result.stderr and not rejected.exists()
+
+    falsified = dict(payload)
+    report = "comparison/board-Bench-A.json"
+    falsified[report] = b"{}\n"
+    for entry in manifest["files"]:
+        if entry["path"] == report:
+            entry.update(size=len(falsified[report]), sha256=hashlib.sha256(falsified[report]).hexdigest())
+    falsified["manifest.json"] = json.dumps(manifest).encode()
+    fake = root / "falsified.zip"
+    rewrite_bundle(fake, falsified)
+    result = call(binary, "bundle-verify", fake, status=1)
+    assert f"recomputed report does not match: {report}" in result.stderr
+    call(binary, "bundle", source, current, evidence, status=1)
+    assert evidence.read_bytes() == (artifacts / "evidence.zip").read_bytes()
+    print("PASS evidence rejection: localized CRC/SHA errors, missing/unsafe members and altered derived report")
+
+
 def find_binary():
     build = ROOT / "_build" / "native" / "release" / "build" / "cmd" / "moonscpi"
     for name in ("moonscpi.exe", "moonscpi"):
@@ -555,6 +681,7 @@ def main():
         check_batch(binary, args.artifacts, root)
         check_batch_preflight(binary, root)
         check_batch_diff(binary, args.artifacts, root)
+        check_evidence_bundle(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

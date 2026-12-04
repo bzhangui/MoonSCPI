@@ -13,6 +13,14 @@ type BatchDiff
 
 type BoardResult
 
+type EvidenceManifest
+
+type EvidenceReader
+
+type EvidenceRecord
+
+type EvidenceWriter
+
 type RunArchive
 
 type RunOptions
