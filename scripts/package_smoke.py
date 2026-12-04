@@ -85,6 +85,8 @@ def inspect_archive(compiler, version, source):
         "cmd/moonscpi/batch_archive.mbt", "cmd/moonscpi/batch_diff.mbt",
         "cmd/moonscpi/evidence_bundle.mbt", "cmd/moonscpi/evidence_manifest.mbt",
         "cmd/moonscpi/evidence_zip.mbt", "docs/evidence-bundle.md",
+        "cmd/moonscpi/evidence_gate.mbt", "docs/ci-gate.md",
+        "examples/gate-baseline.json", "examples/approved-baseline.sha256",
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
     }

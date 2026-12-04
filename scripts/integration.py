@@ -680,7 +680,12 @@ def gate_case(binary, evidence, pin, output, status):
 
 
 def check_regression_gate(binary, artifacts, root):
-    source = (artifacts / "diff-baseline").resolve()
+    source = root / "approved baseline"
+    fixture_data = json.loads((ROOT / "examples" / "gate-baseline.json").read_bytes())
+    for relative, data in fixture_data.items():
+        file = source / relative
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data.encode("utf-8"))
     plan = ROOT / "examples" / "power.json"
     tolerance = ROOT / "examples" / "tolerances.json"
     reports = root / "gate"
@@ -688,10 +693,12 @@ def check_regression_gate(binary, artifacts, root):
     unchanged = reports / "pass.zip"
     created = json.loads(call(binary, "bundle", source, source, unchanged,
                               "--tolerances", tolerance).stdout)
+    approved_path = ROOT / "examples" / "approved-baseline.sha256"
+    approved = approved_path.read_text(encoding="ascii").strip()
     with zipfile.ZipFile(unchanged) as bundle:
-        approved = approved_fingerprint(json.loads(bundle.read("manifest.json")))
+        assert approved == approved_fingerprint(json.loads(bundle.read("manifest.json")))
     assert approved == created["baseline_sha256"]
-    (reports / "approved-baseline.txt").write_text(approved + "\n", encoding="ascii")
+    shutil.copyfile(approved_path, reports / "approved-baseline.txt")
     summary, suite, _ = gate_case(binary, unchanged, approved, reports / "pass.xml", 0)
     assert summary["passed"] == 3 and summary["baseline_sha256"] == approved
     assert [case.get("name") for case in suite.findall("testcase")] == ["Bench-A", "Bench-B", "Bench-C"]
@@ -709,7 +716,9 @@ def check_regression_gate(binary, artifacts, root):
     assert case.find("failure").get("type") == "regression"
     assert case.find("system-out").text == "comparison/board-Bench-B.json"
 
-    evidence = artifacts / "evidence.zip"
+    evidence = reports / "mixed.zip"
+    call(binary, "bundle", source, artifacts / "diff-current", evidence,
+         "--tolerances", tolerance)
     summary, suite, _ = gate_case(binary, evidence, approved, reports / "incomparable.xml", 1)
     assert summary["regressions"] == 1 and summary["errors"] == 1
     problem = suite.find("./testcase[@name='Bench-C']/error")

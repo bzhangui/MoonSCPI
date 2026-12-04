@@ -24,6 +24,8 @@ moonscpi bundle-verify _build/lot-evidence.zip --extract _build/verified-evidenc
 
 当前 ZIP 使用 Store 模式。读写的包体和展开数据上限均为 128 MiB，最多 600 个 ZIP 条目。证据包校验用于检查文件内容及计算结果的一致性。
 
+打包及核验输出中的 `baseline_sha256` 可用于固定 CI 回归基线。需要根据读数回归阻断流水线时，使用 [CI 回归门禁](ci-gate.md)。
+
 ## 复现损坏检测
 
 联调脚本用 Python 标准库独立核对 ZIP 和 SHA-256，随后搬移 ZIP，验证接收方能重新生成逐板对比。它还测试原始响应字节被修改、清单文件缺失、ZIP 路径非法、文件名碰撞，以及只改报告并重算校验值的情况。此处的原始响应均为本机 TCP 仿真的记录。

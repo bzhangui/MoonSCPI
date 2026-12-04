@@ -1,6 +1,6 @@
 # MoonSCPI
 
-MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。批量回归生成 JUnit XML，整批回放和基线对比可直接读取原始响应。证据 ZIP 可移交给其他人逐文件校验并离线复算。
+MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。整批回放和基线对比可直接读取原始响应。证据 ZIP 支持离线复算，CI 门禁按已批准基线核验候选证据并生成逐板 JUnit 报告。
 
 ## 构建和复现
 
@@ -13,7 +13,7 @@ moon build --release --target native cmd/moonscpi
 python scripts/integration.py
 ```
 
-联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、`batch/` 的三板回归、两批对比记录及可搬移的 `evidence.zip`。
+联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、三板回归、两批对比记录、可搬移的 `evidence.zip` 及 `gate/` 下的门禁 JUnit 示例。
 
 | 示例计划 | 运行结果 |
 | --- | --- |
@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.5.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装含证据包命令的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
+在 v0.6.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装带 CI 回归门禁的 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。已发布的 v0.2.0 可用 `moon install bzhangui/moonscpi/cmd/moonscpi@0.2.0` 安装。
 
 ```sh
 moonscpi check examples/scope.json
@@ -80,6 +80,17 @@ moonscpi bundle-verify _build/lot-evidence.zip --extract _build/verified-evidenc
 ```
 
 每个文件在清单中记录相对路径、字节数和 SHA-256。校验同时用两批原始响应重算对比报告。成功时退出码为 `0`，原批次判定另在 `diff_status` 中给出。[证据包使用指南](docs/evidence-bundle.md)
+
+## CI 回归门禁
+
+联调脚本生成候选证据后，可在 PowerShell 中运行仓库的固定基线门禁。报告文件使用新名称。
+
+```powershell
+$approved = (Get-Content -Raw examples/approved-baseline.sha256).Trim()
+moonscpi bundle-gate _build/demo/gate/pass.zip --baseline-sha256 $approved --junit _build/demo/gate/checked.xml
+```
+
+门禁退出码 `0` 表示通过，`2` 表示回归，`1` 表示证据、配置或可比性问题。JUnit 报告可定位到板卡与证据文件。[基线批准与 CI 接入指南](docs/ci-gate.md)
 
 ## 测试与实现范围
 
