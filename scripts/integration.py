@@ -667,7 +667,11 @@ def check_evidence_bundle(binary, artifacts, root):
 
 
 def gate_case(binary, evidence, pin, output, status):
-    result = call(binary, "bundle-gate", evidence, "--baseline-sha256", pin,
+    return run_gate(binary, evidence, ["--baseline-sha256", pin], output, status)
+
+
+def run_gate(binary, evidence, options, output, status):
+    result = call(binary, "bundle-gate", evidence, *options,
                   "--junit", output, status=status)
     summary = json.loads(result.stdout)
     suite = ET.parse(output).getroot()
@@ -679,13 +683,17 @@ def gate_case(binary, evidence, pin, output, status):
     return summary, suite, result
 
 
-def check_regression_gate(binary, artifacts, root):
-    source = root / "approved baseline"
-    fixture_data = json.loads((ROOT / "examples" / "gate-baseline.json").read_bytes())
+def restore_baseline(source, fixture):
+    fixture_data = json.loads((ROOT / "examples" / fixture).read_bytes())
     for relative, data in fixture_data.items():
         file = source / relative
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(data.encode("utf-8"))
+
+
+def check_regression_gate(binary, artifacts, root):
+    source = root / "approved baseline"
+    restore_baseline(source, "gate-baseline.json")
     plan = ROOT / "examples" / "power.json"
     tolerance = ROOT / "examples" / "tolerances.json"
     reports = root / "gate"
@@ -772,9 +780,115 @@ def check_regression_gate(binary, artifacts, root):
     call(binary, "bundle-gate", unchanged, "--baseline-sha256", approved,
          "--junit", existing, status=1)
     assert existing.read_bytes() == first
+    check_baseline_catalog(binary, root, source, reports, tolerance)
     shutil.copytree(reports, artifacts / "gate", dirs_exist_ok=True)
     print("PASS regression gate: JUnit and exits 0/2/1 for pass, regression, timeout and damaged/missing evidence")
     print("PASS approved gate policy: independent SHA-256, fixed tolerance/plan, healthy baseline and no overwrite")
+
+
+def check_baseline_catalog(binary, root, source, reports, tolerance):
+    catalog_path = ROOT / "examples" / "baseline-catalog.json"
+    catalog = json.loads(catalog_path.read_bytes())
+    regular, pro = catalog["entries"]
+    ids = ["Bench-A", "Bench-B", "Bench-C"]
+
+    def check(evidence, label, entry, status, *, config=catalog_path, diagnostic=None):
+        options = ["--catalog", config, "--board-model", entry["board_model"],
+                   "--hardware-revision", entry["hardware_revision"]]
+        summary, suite, result = run_gate(
+            binary, evidence, options, reports / f"catalog-{label}.xml", status,
+        )
+        if diagnostic is None:
+            assert summary["catalog_entry"] == entry
+            assert summary["baseline_sha256"] == entry["baseline_sha256"]
+            properties = dict((p.get("name"), p.get("value")) for p in suite.findall("properties/property"))
+            assert properties == entry
+        else:
+            assert summary["catalog_entry"] is None and summary["baseline_sha256"] is None
+            error = suite.find("testcase/error")
+            assert error.get("type") == "policy"
+            assert diagnostic in error.text and diagnostic in result.stderr
+        return summary
+
+    def bundle(baseline, current, name, *, limits=tolerance):
+        path = reports / f"catalog-{name}.zip"
+        call(binary, "bundle", baseline, current, path, "--tolerances", limits)
+        return path
+
+    plan = source / "plan.json"
+    regular_current, _ = call_batch(binary, root, plan, [POWER] * 3, 0, "catalog regular", ids=ids)
+    regular_zip = bundle(source, regular_current, "regular")
+    assert check(regular_zip, "regular", regular, 0)["passed"] == 3
+    assert check(reports / "regression.zip", "regression", regular, 2)["regressions"] == 1
+
+    pro_source = root / "approved pro"
+    restore_baseline(pro_source, "gate-baseline-pro.json")
+    pro_plan = pro_source / "plan.json"
+    # Preserve the literal plan prefix while varying the serial, field padding and framing.
+    pro_power = [(IDN, b"MoonSCPI,SimPSU-Pro, OTHER-SERIAL , 2.0 \r\n")] + POWER[1:]
+    pro_current, _ = call_batch(binary, root, pro_plan, [pro_power] * 2, 0, "catalog pro", ids=ids[:2])
+    pro_limits = ROOT / "examples" / "tolerances-pro.json"
+    pro_zip = bundle(pro_source, pro_current, "pro", limits=pro_limits)
+    assert check(pro_zip, "pro", pro, 0)["passed"] == 2
+    with zipfile.ZipFile(pro_zip) as archive:
+        assert pro["baseline_sha256"] == approved_fingerprint(json.loads(archive.read("manifest.json")))
+
+    check(pro_zip, "wrong-board", regular, 1, diagnostic="no approved baseline for RailBoard hardware A")
+    check(regular_zip, "wrong-revision", dict(regular, hardware_revision="B"), 1,
+          diagnostic="no approved baseline for RailBoard hardware B")
+    swapped = bundle(source, pro_current, "swapped")
+    check(swapped, "swapped", pro, 1,
+          diagnostic="comparison/board-Bench-A.json baseline instrument mismatch")
+    swapped_back = bundle(pro_source, regular_current, "swapped-back", limits=pro_limits)
+    check(swapped_back, "swapped-back", regular, 1,
+          diagnostic="comparison/board-Bench-A.json baseline instrument mismatch")
+    check(bundle(pro_source, pro_current, "wrong-pro-tolerance"),
+          "wrong-pro-tolerance", pro, 1, diagnostic="baseline or tolerance fingerprint mismatch")
+
+    new_firmware = [(IDN, b"MoonSCPI,SimPSU,0003,2.0\n")] + POWER[1:]
+    updated, summary = call_batch(binary, root, plan, [new_firmware] * 3, 0, "catalog updated", ids=ids)
+    # A catalog can approve two firmware versions for the same board and instrument model.
+    updated_zip = bundle(updated, updated, "updated-approved")
+    with zipfile.ZipFile(updated_zip) as archive:
+        updated_pin = approved_fingerprint(json.loads(archive.read("manifest.json")))
+    updated_entry = dict(regular, id='railboard-a-psu-2.0', firmware="2.0", baseline_sha256=updated_pin)
+    extended_catalog = root / "extended-catalog.json"
+    extended_catalog.write_text(
+        json.dumps(dict(catalog, entries=[regular, pro, updated_entry])), encoding="utf-8",
+    )
+    check(updated_zip, "updated-approved", updated_entry, 0, config=extended_catalog)
+    check(regular_zip, "old-still-approved", regular, 0, config=extended_catalog)
+    # Cached identities cannot hide a firmware change in the original response.
+    for row in summary["boards"]:
+        row["identity"] = "MoonSCPI,SimPSU,0003,1.0"
+    (updated / "summary.json").write_bytes(json.dumps(summary, ensure_ascii=False).encode("utf-8"))
+    check(bundle(source, updated, "updated"), "updated", regular, 1,
+          diagnostic="MoonSCPI/SimPSU firmware 2.0")
+    mixed, _ = call_batch(binary, root, plan, [POWER, new_firmware, POWER], 0, "catalog mixed", ids=ids)
+    check(bundle(source, mixed, "mixed"), "mixed", regular, 1,
+          diagnostic="comparison/board-Bench-B.json current instrument mismatch")
+    check(root / "widened.zip", "tolerances", regular, 1,
+          diagnostic="baseline or tolerance fingerprint mismatch")
+    no_idn, _ = call_batch(binary, root, plan, [POWER, [(IDN, None)], POWER], 1,
+                           "catalog no identification", ids=ids)
+    check(bundle(source, no_idn, "no-idn"), "no-idn", regular, 1,
+          diagnostic="comparison/board-Bench-B.json current requires a four-field *IDN? response")
+    bad_catalog = root / "invalid-catalog.json"
+    for label, extra, diagnostic in [
+        ("duplicate-id", dict(pro, id=regular["id"]), "duplicate baseline id"),
+        ("duplicate-selector", dict(regular, id=pro["id"]), "duplicate baseline selector"),
+        ("invalid-sha", dict(pro, baseline_sha256="not a digest"), "requires a 64-digit baseline SHA-256"),
+        ("unknown-field", dict(pro, tolerance=0), "must contain the seven catalog fields"),
+    ]:
+        bad_catalog.write_text(json.dumps(dict(catalog, entries=[regular, extra])), encoding="utf-8")
+        check(regular_zip, label, regular, 1, config=bad_catalog, diagnostic=diagnostic)
+    bad_catalog.write_text('{"format":"one","format":"two","entries":[]}', encoding="utf-8")
+    check(regular_zip, "duplicate-key", regular, 1, config=bad_catalog,
+          diagnostic="invalid baseline catalog")
+    check(regular_zip, "missing-file", regular, 1, config=root / "no-catalog.json",
+          diagnostic="cannot read baseline catalog")
+    print("PASS baseline catalog: two approved board/instrument configurations, linked JSON and JUnit")
+    print("PASS catalog rejects wrong firmware, revision, swapped baseline, mixed/missing IDN and malformed approvals")
 
 
 def find_binary():

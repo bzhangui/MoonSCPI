@@ -117,7 +117,11 @@ fn junit_counts(cases : Array[JUnitCase]) -> (Int32, Int32) {
 }
 
 ///|
-fn junit_suite(name : String, cases : Array[JUnitCase]) -> String {
+fn junit_suite(
+  name : String,
+  cases : Array[JUnitCase],
+  properties~ : Array[(String, String)] = [],
+) -> String {
   let (failures, errors) = junit_counts(cases)
   let xml = StringBuilder()
   xml.write_string("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
@@ -132,6 +136,20 @@ fn junit_suite(name : String, cases : Array[JUnitCase]) -> String {
     errors.to_string() +
     "\">\n",
   )
+  if !properties.is_empty() {
+    xml.write_string("  <properties>\n")
+    for property in properties {
+      let (key, value) = property
+      xml.write_string(
+        "    <property name=\"" +
+        xml_escape(key) +
+        "\" value=\"" +
+        xml_escape(value) +
+        "\" />\n",
+      )
+    }
+    xml.write_string("  </properties>\n")
+  }
   for item in cases {
     xml.write_string(
       "  <testcase classname=\"MoonSCPI\" name=\"" +

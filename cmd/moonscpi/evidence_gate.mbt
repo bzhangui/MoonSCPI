@@ -4,6 +4,23 @@ suberror GatePolicyError {
 }
 
 ///|
+enum GateApproval {
+  Pinned(String)
+  Catalog(CatalogRequest)
+}
+
+///|
+fn comparison_identity(report : Json, side : String) -> String? {
+  if report is Object(fields) &&
+    fields.get(side) is Some(Object(board)) &&
+    board.get("identity") is Some(String(idn)) {
+    Some(idn)
+  } else {
+    None
+  }
+}
+
+///|
 fn board_comparison_case(
   file : String,
   report : Json,
@@ -47,21 +64,44 @@ fn board_comparison_case(
 ///|
 async fn gate_evidence(
   path : String,
-  expected : String,
+  approval : GateApproval,
   report_path : String,
 ) -> Int32 {
   guard !report_path.trim().is_empty() && !@fs.exists(report_path[:]) else {
     raise UsageError("expected a new JUnit report path: " + report_path)
   }
-  let reports = []
-  let (pin, cases) = try {
-    let approved = expected.to_lower()
-    guard valid_sha256(approved) else {
-      raise GatePolicyError("expected a 64-digit SHA-256 baseline fingerprint")
+  let (pin, cases, selection) = try {
+    let approval = match approval {
+      Pinned(expected) => {
+        let expected = expected.to_lower()
+        guard valid_sha256(expected) else {
+          raise GatePolicyError(
+            "expected a 64-digit SHA-256 baseline fingerprint",
+          )
+        }
+        Pinned(expected)
+      }
+      Catalog(_) => approval
     }
+    let reports = []
+    let boards = []
     let evidence = inspect_evidence(path, (file, report) => {
       reports.push(board_comparison_case(file, report))
+      if approval is Catalog(_) {
+        boards.push({
+          file: "comparison/" + file,
+          baseline: comparison_identity(report, "baseline"),
+          current: comparison_identity(report, "current"),
+        })
+      }
     })
+    let (approved, selected) = match approval {
+      Pinned(expected) => (expected, None)
+      Catalog(request) => {
+        let entry = request.select(boards)
+        (entry.sha256, Some(entry))
+      }
+    }
     let actual = evidence.manifest.baseline_sha256()
     guard actual == approved else {
       raise GatePolicyError(
@@ -77,7 +117,7 @@ async fn gate_evidence(
         "current/plan.json does not match the approved baseline plan",
       )
     }
-    (Some(actual), reports)
+    (Some(actual), reports, selected)
   } catch {
     GatePolicyError(message) => {
       diagnostic(message)
@@ -92,6 +132,7 @@ async fn gate_evidence(
             output: None,
           },
         ],
+        None,
       )
     }
     error => {
@@ -108,23 +149,32 @@ async fn gate_evidence(
             output: None,
           },
         ],
+        None,
       )
     }
   }
   let (failures, errors) = junit_counts(cases)
   let status = if errors > 0 { 1 } else if failures > 0 { 2 } else { 0 }
-  let xml = junit_suite("MoonSCPI regression gate", cases)
+  let properties = selection.map(ApprovedBaseline::properties).unwrap_or([])
+  let xml = junit_suite("MoonSCPI regression gate", cases, properties~)
   write_file_atomically(report_path, @utf8.encode(xml[:]))
-  let result = Json::object(
-    Map([
-      ("format", Json("moonscpi-gate-v1")),
-      ("baseline_sha256", pin.map(value => Json(value)).unwrap_or(Json::null())),
-      ("status", Json(status)),
-      ("passed", Json(cases.length() - failures - errors)),
-      ("regressions", Json(failures)),
-      ("errors", Json(errors)),
-    ]),
-  )
-  line(result.stringify())
+  let result = Map([
+    ("format", Json("moonscpi-gate-v1")),
+    ("baseline_sha256", pin.map(value => Json(value)).unwrap_or(Json::null())),
+    ("status", Json(status)),
+    ("passed", Json(cases.length() - failures - errors)),
+    ("regressions", Json(failures)),
+    ("errors", Json(errors)),
+  ])
+  if approval is Catalog(_) {
+    result["catalog_entry"] = match selection {
+      Some(_) =>
+        Json::object(
+          Map::from_array(properties.map(pair => (pair.0, Json(pair.1)))),
+        )
+      None => Json::null()
+    }
+  }
+  line(Json::object(result).stringify())
   status
 }

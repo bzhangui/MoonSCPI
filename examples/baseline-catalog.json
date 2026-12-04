@@ -1,0 +1,23 @@
+{
+  "format": "moonscpi-baseline-catalog-v1",
+  "entries": [
+    {
+      "id": "railboard-a-psu-1.0",
+      "board_model": "RailBoard",
+      "hardware_revision": "A",
+      "manufacturer": "MoonSCPI",
+      "instrument_model": "SimPSU",
+      "firmware": "1.0",
+      "baseline_sha256": "b205d02c269f496f7b5aa3964478ae431d1c821ba98910ea45f82a1f6a640f07"
+    },
+    {
+      "id": "railboard-pro-b-psu-2.0",
+      "board_model": "RailBoard-Pro",
+      "hardware_revision": "B",
+      "manufacturer": "MoonSCPI",
+      "instrument_model": "SimPSU-Pro",
+      "firmware": "2.0",
+      "baseline_sha256": "b89f7b089a26bae9e9e6088b99ad9fa6bda737bd098a87bc971fc044334ba642"
+    }
+  ]
+}

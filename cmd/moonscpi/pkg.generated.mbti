@@ -9,11 +9,18 @@ type GatePolicyError
 type UsageError
 
 // Types and methods
+type ApprovedBaseline
+
+#derive(Eq, Hash)
+type BaselineSelector
+
 type BatchArchive
 
 type BatchDiff
 
 type BoardResult
+
+type CatalogRequest
 
 type EvidenceManifest
 
@@ -22,6 +29,13 @@ type EvidenceReader
 type EvidenceRecord
 
 type EvidenceWriter
+
+type GateApproval
+
+type GateBoardIdentity
+
+#derive(Eq, Hash)
+type InstrumentVersion
 
 type JUnitCase
 

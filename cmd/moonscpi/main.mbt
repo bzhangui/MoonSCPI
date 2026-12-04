@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.6.0"
+const VERSION = "0.7.0"
 
 ///|
 const HELP =
@@ -11,6 +11,7 @@ const HELP =
   #|moonscpi bundle BASELINE CURRENT NEW_ZIP [--tolerances JSON]
   #|moonscpi bundle-verify ZIP [--extract NEW_DIR]
   #|moonscpi bundle-gate ZIP --baseline-sha256 SHA256 --junit NEW_FILE
+  #|moonscpi bundle-gate ZIP --catalog JSON --board-model MODEL --hardware-revision REV --junit NEW_FILE
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -168,7 +169,24 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["bundle-verify", file, "--extract", folder] =>
       verify_evidence(file, Some(folder))
     ["bundle-gate", file, "--baseline-sha256", fingerprint, "--junit", report] =>
-      gate_evidence(file, fingerprint, report)
+      gate_evidence(file, Pinned(fingerprint), report)
+    [
+      "bundle-gate",
+      file,
+      "--catalog",
+      path,
+      "--board-model",
+      board_model,
+      "--hardware-revision",
+      hardware_revision,
+      "--junit",
+      report,
+    ] =>
+      gate_evidence(
+        file,
+        Catalog({ path, board_model, hardware_revision, }),
+        report,
+      )
     ["run" | "capture" as action, path, host, port, .. rest] => {
       let options = run_options(rest, action == "run")
       let port = number(port, "port", 65535)
