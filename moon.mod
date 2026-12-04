@@ -1,6 +1,6 @@
 name = "bzhangui/moonscpi"
 
-version = "0.3.0"
+version = "0.4.0"
 
 readme = "README.md"
 
@@ -8,7 +8,7 @@ repository = "https://github.com/bzhangui/MoonSCPI"
 
 license = "MIT"
 
-description = "Portable SCPI measurement plans, replay and native batch regression."
+description = "SCPI acquisition, offline batch replay and baseline comparison."
 
 preferred_target = "native"
 

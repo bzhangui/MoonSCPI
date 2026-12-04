@@ -76,11 +76,14 @@ def inspect_archive(compiler, version, source):
     archive = ROOT / "_build" / "publish" / f"bzhangui-moonscpi-{version}.zip"
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
-        "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "native/moon.pkg",
+        "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "native/moon.pkg",
         "native/capture.mbt", "cmd/moonscpi/moon.pkg", "cmd/moonscpi/main.mbt",
         "cmd/moonscpi/archive.mbt", "examples/scope.json", "examples/dmm.json",
         "examples/power.json", "examples/keysight-e36300.json", "examples/trace-v1-power.json",
         "cmd/moonscpi/batch_run.mbt", "cmd/moonscpi/batch_report.mbt",
+        "cmd/moonscpi/batch_archive.mbt", "cmd/moonscpi/batch_diff.mbt",
+        "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
     }
     with zipfile.ZipFile(archive) as package:
