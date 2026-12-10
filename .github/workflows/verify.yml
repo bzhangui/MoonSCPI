@@ -76,7 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           moon run --release --target native cmd/moonscpi -- bundle-gate _build/demo/gate/catalog-pro.zip --catalog examples/baseline-catalog.json --board-model RailBoard-Pro --hardware-revision B --junit _build/demo/gate/ci-catalog-pro.xml
           exit $LASTEXITCODE
-      - run: python scripts/package_smoke.py
+      - run: python scripts/package_smoke.py --evidence _build/source-delivery.json
       - name: Verify the portable recovery proof
         run: moon run --release --target native cmd/moonscpi -- job-verify-zip _build/demo/recovery/proof.zip --catalog examples/baseline-catalog.json
       - name: Replay the v0.8 and v0.9 formats
@@ -88,6 +88,15 @@ jobs:
         with:
           name: moonscpi-cli-${{ runner.os }}
           path: _build/cli-dist
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain reviewer demo and source delivery evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: moonscpi-review-${{ runner.os }}
+          path: |
+            _build/demo/reviewer-demo
+            _build/source-delivery.json
           if-no-files-found: error
           retention-days: 30
       - name: Retain simulated work order evidence

@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--registry", action="store_true", help="install the manifest version from Mooncakes")
+    parser.add_argument("--evidence", type=Path, help="record successful package and consumer verification")
     args = parser.parse_args()
     compiler = shutil.which("moon")
     if compiler is None:
@@ -36,8 +38,15 @@ def main():
             install_from = f"bzhangui/moonscpi/cmd/moonscpi@{version}"
             integration = ROOT / "scripts" / "integration.py"
             artifacts = ROOT / "_build" / "registry-demo"
+            if args.evidence:
+                metadata = json.loads(subprocess.check_output(
+                    [compiler, "view", f"bzhangui/moonscpi@{version}", "--json"],
+                    cwd=consumer, env=env, timeout=180,
+                ))["result"]
+                assert metadata["version"] == version and not metadata["yanked"]
+                delivery = {"origin": "mooncakes", "registry_sha256": metadata["metadata"]["checksum"]}
         else:
-            inspect_archive(compiler, version, source)
+            delivery = inspect_archive(compiler, version, source, bind_commit=args.evidence is not None)
             (scratch / "moon.work").write_text('members = ["consumer", "source"]\n', encoding="utf-8")
             install_from = "../source/cmd/moonscpi"
             integration = source / "scripts" / "integration.py"
@@ -100,10 +109,25 @@ test "compile and run a consumer-authored two-channel SCPI plan" {
         subprocess.run([sys.executable, str(integration),
                         "--binary", str(executable), "--artifacts", str(artifacts)],
                        cwd=consumer, env=env, check=True, timeout=90)
+        if args.evidence:
+            summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
+            moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
+            delivery.update(
+                tool_version=version,
+                compiler=subprocess.check_output([moonc, "-v"], env=env, text=True, timeout=15).strip(),
+                consumer_targets=["wasm", "wasm-gc", "js", "native"],
+                simulated_cases_passed=summary["passed"],
+            )
+            args.evidence.parent.mkdir(parents=True, exist_ok=True)
+            args.evidence.write_text(json.dumps(delivery, indent=2) + "\n", encoding="utf-8")
         print(f"PASS cold-cache install from {install_from} and independent MoonBit consumer", flush=True)
 
 
-def inspect_archive(compiler, version, source):
+def inspect_archive(compiler, version, source, *, bind_commit=False):
+    git = ["git", "-C", str(ROOT)]
+    if bind_commit:
+        assert not subprocess.check_output([*git, "status", "--porcelain"]), "clean source checkout required"
+        commit = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
     subprocess.run([compiler, "package", "--list"], cwd=ROOT, check=True, timeout=180)
     archive = ROOT / "_build" / "publish" / f"bzhangui-moonscpi-{version}.zip"
     required = {
@@ -132,9 +156,11 @@ def inspect_archive(compiler, version, source):
         "examples/gate-baseline.json", "examples/approved-baseline.sha256",
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
+        "cmd/moonscpi/review_demo.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
     }
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()
+        assert len(names) == len(set(names)), "duplicate package entries"
         assert required.issubset(names), required.difference(names)
         assert package.testzip() is None
         for name in names:
@@ -143,9 +169,16 @@ def inspect_archive(compiler, version, source):
             assert "\\" not in name and ":" not in name
             assert not any(part.startswith(".") or part in {"_build", "申报资料"} for part in path.parts)
             assert not name.endswith(".trace.json"), name
+            if bind_commit:
+                committed = subprocess.check_output([*git, "show", f"{commit}:{name}"])
+                assert package.read(name) == committed, f"package content differs from {commit}:{name}"
         package.extractall(source)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     print(f"PASS archive: {len(names)} entries, SHA-256 {digest}", flush=True)
+    delivery = {"origin": "source-archive", "archive_entries": len(names), "archive_sha256": digest}
+    if bind_commit:
+        delivery["commit"] = commit
+    return delivery
 
 
 if __name__ == "__main__":

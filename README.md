@@ -24,7 +24,16 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v1.0.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。Mooncakes 的 v0.2.0 包覆盖计划、仪器采集和单次回放。复验团队流程时使用 v1.0.0 源码或同版本的原生包。
+在 v1.1.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+
+安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
+
+```sh
+moonscpi demo review-output
+moonscpi demo-verify review-output
+```
+
+仿真在本机运行，覆盖三类仪器的正常读数以及越限、身份不匹配、超时和波形截断。操作步骤和证据字段见[原生仿真验收指南](docs/reviewer-demo.md)。
 
 ```sh
 moonscpi check examples/scope.json
@@ -130,7 +139,7 @@ python scripts/compatibility.py
 python scripts/cli_bundle.py
 ```
 
-默认的安装测试从本地打包产物解压安装。当前源码版本发布后，可用 `python scripts/package_smoke.py --registry` 从 Mooncakes 进行空缓存安装复验。
+默认的安装测试将源码打包，再从新建的缓存和消费者项目复验库与 CLI。CI 使用 `--evidence _build/source-delivery.json`，逐文件比对源码包和 Git 提交并记录校验值。当前源码版本发布后，可以用 `python scripts/package_smoke.py --registry --evidence _build/registry-delivery.json` 从 Mooncakes 按版本复验。
 
 根包实现协议成帧、计划与批次清单校验、型号模板、回放、读数对比和报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 实现 TCP，`cmd/moonscpi/` 提供命令行、批量执行、离线报告与证据包。当前仪器证据来自本机 TCP 仿真。支持范围为原始 SCPI TCP、常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
 
