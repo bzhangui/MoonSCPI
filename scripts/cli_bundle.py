@@ -53,7 +53,8 @@ def main():
     target = "moonscpi.exe" if system == "windows" else "moonscpi"
     files = [
         ROOT / "LICENSE", ROOT / "README.md", ROOT / "moon.mod",
-        ROOT / "scripts" / "integration.py", *sorted((ROOT / "docs").glob("*.md")),
+        ROOT / "scripts" / "integration.py", ROOT / "scripts" / "team_checks.py",
+        *sorted((ROOT / "docs").glob("*.md")),
         *sorted((ROOT / "examples").glob("*.json")), *sorted((ROOT / "examples").glob("*.sha256")),
         ROOT / "licenses" / "simdutf-MIT.txt",
     ]

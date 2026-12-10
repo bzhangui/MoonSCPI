@@ -38,17 +38,32 @@ async fn validate_baseline(
         "approved baseline has unexpected board " + board.id + " in " + group.id,
       )
     }
-    let report = batch.plan.evaluate(batch.read_trace(board))
-    guard report.status() == 0 else {
-      raise UsageError(
-        "approved baseline measurement must pass: " + group.id + "/" + board.id,
-      )
-    }
-    let location = group.id + "/" + board.id + " baseline"
-    let instrument = parse_instrument_version(report.identity, location)
-    check_instrument(instrument, group.approval.selector.instrument)
+    check_baseline_board(
+      batch,
+      board,
+      group.approval.selector.instrument,
+      group.id,
+    )
   }
   batch
+}
+
+///|
+async fn check_baseline_board(
+  archive : BatchArchive,
+  board : @scpi.Board,
+  expected : InstrumentVersion,
+  location : String,
+) -> Unit {
+  let location = location + "/" + board.id
+  let report = archive.plan.evaluate(archive.read_trace(board))
+  guard report.status() == 0 else {
+    raise UsageError("approved baseline measurement must pass: " + location)
+  }
+  check_instrument(
+    parse_instrument_version(report.identity, location),
+    expected,
+  )
 }
 
 ///|

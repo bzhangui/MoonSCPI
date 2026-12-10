@@ -3,6 +3,7 @@ import {
   "bzhangui/moonscpi/native" @runner,
   "moonbitlang/async" @aio,
   "moonbitlang/async/fs",
+  "moonbitlang/async/socket",
   "moonbitlang/async/stdio",
   "moonbitlang/core/archive/zip",
   "moonbitlang/core/buffer",

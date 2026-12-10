@@ -126,8 +126,16 @@ fn read_job_group(
 
 ///|
 async fn load_job(bytes : Bytes, catalog_path : String) -> BenchJob {
-  let source = @utf8.decode(bytes[:], ignore_bom=true)
   let catalog = parse_catalog(read_text(catalog_path, 131072), catalog_path)
+  parse_job(bytes, catalog)
+}
+
+///|
+fn parse_job(
+  bytes : Bytes,
+  catalog : Map[BaselineSelector, ApprovedBaseline],
+) -> BenchJob raise {
+  let source = @utf8.decode(bytes[:], ignore_bom=true)
   let approvals = Map([])
   for _, entry in catalog {
     approvals[entry.id] = entry

@@ -11,6 +11,8 @@ type UsageError
 // Types and methods
 type ApprovedBaseline
 
+type BaselineReview
+
 #derive(Eq, Hash)
 type BaselineSelector
 
@@ -60,6 +62,19 @@ type JobRow
 type RunArchive
 
 type RunOptions
+
+type SimFault
+
+type SimInstrument
+
+type Simulator
+
+type TrendPoint
+
+type TrendRange
+
+#derive(Eq, Hash)
+type TrendScope
 
 type VerifiedEvidence
 

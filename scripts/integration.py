@@ -20,6 +20,8 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from team_checks import check_team_workflow
+
 
 ROOT = Path(__file__).resolve().parents[1]
 IDN = b"*IDN?\n"
@@ -1221,6 +1223,7 @@ def main():
         check_regression_gate(binary, args.artifacts, root)
         check_work_order(binary, args.artifacts, root)
         check_recoverable_jobs(binary, args.artifacts, root)
+        check_team_workflow(binary, args.artifacts, root, call)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

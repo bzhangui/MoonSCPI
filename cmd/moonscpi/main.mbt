@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.9.1"
+const VERSION = "1.0.0"
 
 ///|
 const HELP =
@@ -22,6 +22,12 @@ const HELP =
   #|moonscpi job-pack ARCHIVE --catalog JSON --output NEW_ZIP
   #|moonscpi job-verify-zip ZIP --catalog JSON
   #|moonscpi job-compare BEFORE AFTER --catalog JSON
+  #|moonscpi job-trend --catalog JSON ORDER ORDER [ORDER ...]
+  #|moonscpi lab-pack JOB --catalog JSON --output-dir NEW_DIR
+  #|moonscpi lab-check LAB_DIR
+  #|moonscpi baseline-review BEFORE_ZIP CANDIDATE_ZIP --catalog JSON --baseline-id ID
+  #|moonscpi baseline-promote BEFORE_ZIP CANDIDATE_ZIP --catalog JSON --baseline-id ID --review-sha256 HASH --new-id NEW_ID --approved-by NAME --reason TEXT --output-dir NEW_DIR
+  #|moonscpi simulate CONFIG
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -180,6 +186,46 @@ async fn run(args : ArrayView[String]) -> Int32 {
       verify_job_zip(zip, catalog)
     ["job-compare", before, after, "--catalog", catalog] =>
       compare_jobs(before, after, catalog)
+    ["job-trend", "--catalog", catalog, .. paths] => trend_jobs(paths, catalog)
+    ["lab-pack", job, "--catalog", catalog, "--output-dir", folder] =>
+      pack_lab(job, catalog, folder)
+    ["lab-check", folder] => check_lab(folder)
+    ["simulate", config] => simulate_instrument(config)
+    [
+      "baseline-review",
+      before,
+      after,
+      "--catalog",
+      catalog,
+      "--baseline-id",
+      id,
+    ] => {
+      let review = review_baseline(before, after, catalog, id)
+      line(review.result.stringify())
+      0
+    }
+    [
+      "baseline-promote",
+      before,
+      after,
+      "--catalog",
+      catalog,
+      "--baseline-id",
+      id,
+      "--review-sha256",
+      digest,
+      "--new-id",
+      new_id,
+      "--approved-by",
+      reviewer,
+      "--reason",
+      reason,
+      "--output-dir",
+      folder,
+    ] =>
+      review_baseline(before, after, catalog, id).promote(
+        digest, new_id, reviewer, reason, folder,
+      )
     ["batch", plan_path, batch_path, folder, .. rest] => {
       guard !folder.trim().is_empty() && !folder.has_prefix("--") else {
         raise UsageError("batch requires a new output directory")

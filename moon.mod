@@ -1,6 +1,6 @@
 name = "bzhangui/moonscpi"
 
-version = "0.9.1"
+version = "1.0.0"
 
 readme = "README.md"
 
