@@ -60,6 +60,28 @@ fn scalar_from(record : Exchange, context : String) -> Double raise ScpiError {
 }
 
 ///|
+fn scalar_list_from(
+  record : Exchange,
+  name : String,
+  samples : Int32,
+) -> Array[Double] raise ScpiError {
+  guard decode(record.request.mode, record.bytes[:]) is Line(text) else {
+    raise MeasurementError(name + ": expected text")
+  }
+  let values = Array(capacity=samples)
+  let wrong_count = MeasurementError(
+    name + ": expected exactly " + samples.to_string() + " numeric readings",
+  )
+  for item in text.split(",") {
+    guard values.length() < samples else { raise wrong_count }
+    let context = name + " sample " + (values.length() + 1).to_string()
+    values.push(finite(item, context))
+  }
+  guard values.length() == samples else { raise wrong_count }
+  values
+}
+
+///|
 fn wave_points(
   preamble : Exchange,
   block : Exchange,
@@ -160,8 +182,26 @@ fn Plan::read_steps(
   readings : Array[Reading],
 ) -> Unit raise ScpiError {
   let mut index = 1
-  for step in self.steps {
-    match step {
+  for item in self.steps {
+    match item.step {
+      Scalar(name~, samples~, unit~, limits~, ..) if item.buffered => {
+        guard exchanges.get(index) is Some(entry) else { return }
+        guard samples <= MAX_REPORT_POINTS - readings.length() else {
+          raise MeasurementError("total report point count exceeds limit")
+        }
+        let values = scalar_list_from(entry, name, samples)
+        for sample, value in values {
+          readings.push({
+            step: name,
+            index: sample,
+            seconds: None,
+            value,
+            unit,
+            passed: limits.contains(value),
+          })
+        }
+        index += 1
+      }
       Scalar(name~, samples~, unit~, limits~, ..) =>
         for sample in 0..<samples {
           guard exchanges.get(index) is Some(entry) else { return }

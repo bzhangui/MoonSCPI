@@ -43,11 +43,18 @@ pub(all) enum Step {
 }
 
 ///|
+struct PlannedStep {
+  step : Step
+  buffered : Bool
+}
+
+///|
 pub struct Plan {
   priv name : String
   priv expected_idn_prefix : String?
+  priv expected_idn : String?
   priv profile : Profile?
-  priv steps : Array[Step]
+  priv steps : Array[PlannedStep]
 }
 
 ///|
@@ -164,11 +171,20 @@ fn optional_bound(
 }
 
 ///|
+fn sample_count(value : Json, path : String) -> Int32 raise ScpiError {
+  match value {
+    Number(v, repr=_) if v >= 1.0 && v <= 100.0 && v.to_int().to_double() == v =>
+      v.to_int()
+    _ => raise PlanError(path + ".samples must be an integer from 1 to 100")
+  }
+}
+
+///|
 fn read_step(
   value : Json,
   path : String,
   profile : Profile?,
-) -> Step raise ScpiError {
+) -> PlannedStep raise ScpiError {
   let fields = object(value, path)
   let kind = required_text(fields, "kind", path)
   let name = required_text(fields, "name", path)
@@ -181,8 +197,11 @@ fn read_step(
   }
   let limits = { lower, upper, }
   let common = ["kind", "name", "query", "unit", "min", "max"]
-  match kind {
-    "scalar" => {
+  if profile is Some(_) && kind != "scalar" {
+    raise PlanError(path + ": the keysight-e36300 profile accepts scalar steps")
+  }
+  let step = match kind {
+    "scalar" | "scalar-list" => {
       common.push("samples")
       let (query, unit) = if profile is Some(instrument) {
         common.push("channel")
@@ -202,20 +221,13 @@ fn read_step(
       }
       known(fields, common, path)
       let samples = match fields.get("samples") {
-        None => 1
-        Some(Number(v, repr=_)) if v >= 1.0 &&
-          v <= 100.0 &&
-          v.to_int().to_double() == v => v.to_int()
-        _ => raise PlanError(path + ".samples must be an integer from 1 to 100")
+        None if kind == "scalar" => 1
+        None => raise PlanError(path + ".samples is required for scalar-list")
+        Some(value) => sample_count(value, path)
       }
       Scalar(name~, query~, unit~, limits~, samples~)
     }
     "waveform" => {
-      guard profile is None else {
-        raise PlanError(
-          path + ": the keysight-e36300 profile accepts scalar steps",
-        )
-      }
       for field in ["preamble", "encoding", "terminator"] {
         common.push(field)
       }
@@ -241,8 +253,9 @@ fn read_step(
       }
       Waveform(name~, preamble~, query~, encoding~, terminator~, unit~, limits~)
     }
-    _ => raise PlanError(path + ".kind must be scalar or waveform")
+    _ => raise PlanError(path + ".kind must be scalar, scalar-list or waveform")
   }
+  { step, buffered: kind == "scalar-list", }
 }
 
 ///|
@@ -252,11 +265,25 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
     error => raise PlanError(error.to_string())
   }
   let fields = object(root, "plan")
-  known(fields, ["name", "expected_idn_prefix", "profile", "steps"], "plan")
+  known(
+    fields,
+    ["name", "expected_idn_prefix", "expected_idn", "profile", "steps"],
+    "plan",
+  )
   let name = required_text(fields, "name", "plan")
   let profile = profile_from_json(fields.get("profile"))
   let expected_idn_prefix = if fields.contains("expected_idn_prefix") {
     Some(required_text(fields, "expected_idn_prefix", "plan"))
+  } else {
+    None
+  }
+  let expected_idn = if fields.contains("expected_idn") {
+    guard expected_idn_prefix is None else {
+      raise PlanError(
+        "plan.expected_idn and expected_idn_prefix are mutually exclusive",
+      )
+    }
+    Some(required_text(fields, "expected_idn", "plan").trim().to_owned())
   } else {
     None
   }
@@ -269,7 +296,7 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
   let steps = []
   for index, item in items {
     let step = read_step(item, "plan.steps[" + index.to_string() + "]", profile)
-    let label = match step {
+    let label = match step.step {
       Scalar(name~, ..) | Waveform(name~, ..) => name
     }
     guard !names.contains(label) else {
@@ -278,7 +305,7 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
     names[label] = true
     steps.push(step)
   }
-  let plan = { name, expected_idn_prefix, profile, steps, }
+  let plan = { name, expected_idn_prefix, expected_idn, profile, steps, }
   guard plan.requests().length() <= 256 else {
     raise PlanError("plan exceeds 256 queries")
   }
@@ -288,8 +315,9 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
 ///|
 pub fn Plan::requests(self : Plan) -> Array[Request] {
   let result = [{ query: "*IDN?", mode: Text, }]
-  for step in self.steps {
-    match step {
+  for item in self.steps {
+    match item.step {
+      Scalar(query~, ..) if item.buffered => result.push({ query, mode: Text, })
       Scalar(query~, samples~, ..) =>
         for _ in 0..<samples {
           result.push({ query, mode: Text, })
@@ -301,6 +329,44 @@ pub fn Plan::requests(self : Plan) -> Array[Request] {
     }
   }
   result
+}
+
+///|
+/// Describe the actual wire requests without connecting to an instrument.
+pub fn Plan::describe_requests(self : Plan) -> Json {
+  let requests = self
+    .requests()
+    .mapi((index, request) => {
+      Json::object(
+        Map([
+          ("query_number", Json(index + 1)),
+          ("query", Json(request.query)),
+          ("mode", Json(request.mode.name())),
+        ]),
+      )
+    })
+  let profile = match self.profile {
+    Some(KeysightE36300) => Json("keysight-e36300")
+    None => Json::null()
+  }
+  Json::object(
+    Map([
+      ("format", Json("moonscpi-plan-requests-v1")),
+      ("plan", Json(self.name)),
+      ("profile", profile),
+      (
+        "expected_idn",
+        self.expected_idn.map(value => Json(value)).unwrap_or(Json::null()),
+      ),
+      (
+        "expected_idn_prefix",
+        self.expected_idn_prefix
+        .map(value => Json(value))
+        .unwrap_or(Json::null()),
+      ),
+      ("requests", Json::array(requests)),
+    ]),
+  )
 }
 
 ///|
@@ -318,6 +384,11 @@ pub fn Plan::verify_identification(
   if self.expected_idn_prefix is Some(prefix) && !identity.has_prefix(prefix) {
     raise MeasurementError(
       "instrument identification does not match plan prefix " + prefix,
+    )
+  }
+  if self.expected_idn is Some(expected) && identity != expected {
+    raise MeasurementError(
+      "instrument identification does not match exact plan identity " + expected,
     )
   }
   identity

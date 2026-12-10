@@ -82,3 +82,25 @@ test "invalid tolerances and overflowing differences are rejected or flagged" {
   assert_eq(diff.incomparable, 1)
   assert_true(diff.to_json().stringify().contains("non_finite_delta"))
 }
+
+///|
+test "comparing buffered and repeated readings or different buffer sizes requires matching acquisition" {
+  let config =
+    #|{"name":"comparison","steps":[{"kind":"scalar-list","name":"voltage","query":"READ?","samples":2,"unit":"V"}]}
+  let buffered = @moonscpi.Plan::parse(config)
+  let different_count = @moonscpi.Plan::parse(
+    config.replace_all(old="\"samples\":2", new="\"samples\":3")[:],
+  )
+  let repeated = voltage_plan("READ?")
+  let rows = [point(0, 4.99)]
+  let tolerances = @moonscpi.Tolerances::exact()
+  assert_eq(
+    buffered.compare_readings(buffered, rows[:], rows[:], tolerances).stable,
+    1,
+  )
+  for other in [different_count, repeated] {
+    let diff = buffered.compare_readings(other, rows[:], rows[:], tolerances)
+    assert_eq(diff.incomparable, 1)
+    assert_true(diff.to_json().stringify().contains("acquisition_changed"))
+  }
+}

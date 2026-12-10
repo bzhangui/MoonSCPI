@@ -99,13 +99,13 @@ fn ReadingsDiff::compare_pair(
   before : Reading,
   after : Reading,
   tolerance : Double,
-  same_commands : Bool,
+  command_difference : String?,
 ) -> Unit {
   let delta = after.value - before.value
   let reason = if before.unit != after.unit {
     Some("unit_changed")
-  } else if !same_commands {
-    Some("query_changed")
+  } else if command_difference is Some(_) {
+    command_difference
   } else if before.seconds != after.seconds {
     Some("time_changed")
   } else if delta.is_inf() || delta.is_nan() {
@@ -147,16 +147,35 @@ fn ReadingsDiff::compare_pair(
 }
 
 ///|
-fn Plan::step_queries(self : Plan) -> Map[String, (String, String?)] {
+fn Plan::step_queries(self : Plan) -> Map[String, (String, String?, Int32?)] {
   let commands = Map([])
-  for step in self.steps {
-    match step {
-      Scalar(name~, query~, ..) => commands[name] = (query, None)
+  for item in self.steps {
+    match item.step {
+      Scalar(name~, query~, samples~, ..) if item.buffered =>
+        commands[name] = (query, None, Some(samples))
+      Scalar(name~, query~, ..) => commands[name] = (query, None, None)
       Waveform(name~, query~, preamble~, ..) =>
-        commands[name] = (query, Some(preamble))
+        commands[name] = (query, Some(preamble), None)
     }
   }
   commands
+}
+
+///|
+fn command_difference(
+  before : (String, String?, Int32?)?,
+  after : (String, String?, Int32?)?,
+) -> String? {
+  if before == after {
+    None
+  } else if before is Some((query, preamble, _)) &&
+    after is Some((next_query, next_preamble, _)) &&
+    query == next_query &&
+    preamble == next_preamble {
+    Some("acquisition_changed")
+  } else {
+    Some("query_changed")
+  }
 }
 
 ///|
@@ -191,7 +210,10 @@ pub fn Plan::compare_readings(
         row,
         after,
         tolerances.by_unit.get(row.unit).unwrap_or(0.0),
-        baseline_queries.get(row.step) == current_queries.get(row.step),
+        command_difference(
+          baseline_queries.get(row.step),
+          current_queries.get(row.step),
+        ),
       )
     } else {
       changes.skip(row.step, row.index, Some(row), None, "missing_current")

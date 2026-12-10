@@ -86,10 +86,13 @@ pub struct Plan {
   // private fields
 }
 pub fn Plan::compare_readings(Self, Self, ArrayView[Reading], ArrayView[Reading], Tolerances) -> ReadingsDiff
+pub fn Plan::describe_requests(Self) -> @json.Json
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::requests(Self) -> Array[Request]
 pub fn Plan::verify_identification(Self, Response) -> String raise ScpiError
+
+type PlannedStep
 
 type Profile
 

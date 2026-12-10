@@ -121,4 +121,79 @@ test "waveform and following scalar share the report point limit" {
   assert_eq(exact.status(), 0)
   assert_eq(exact.readings.length(), @moonscpi.MAX_REPORT_POINTS)
   assert_eq(exact.readings.last().unwrap().value, 5.02)
+  let buffered_config = config.replace_all(
+    old="\"kind\":\"scalar\",\"name\":\"voltage\"",
+    new="\"kind\":\"scalar-list\",\"samples\":2,\"name\":\"voltage\"",
+  )
+  let buffered = @moonscpi.Plan::parse(buffered_config[:])
+  trace.exchanges[3] = { request: requests[3], bytes: b"5.02,4.98\n", }
+  let rejected = buffered.evaluate(trace)
+  assert_eq(rejected.status(), 1)
+  assert_eq(rejected.readings.length(), @moonscpi.MAX_REPORT_POINTS - 1)
+  assert_eq(rejected.failure, Some("total report point count exceeds limit"))
+}
+
+///|
+test "buffered acquisition decodes a complete list and preserves other steps on replay" {
+  let config =
+    #|{"name":"mixed","expected_idn":"ACME,meter,1,2.0","steps":[{"kind":"scalar","name":"start","query":"READ?"},{"kind":"scalar-list","name":"burst","query":"FETC?","samples":3,"unit":"V","min":4.95,"max":5.05},{"kind":"scalar","name":"end","query":"READ?"}]}
+  let plan = @moonscpi.Plan::parse(config)
+  let requests = plan.requests()
+  assert_eq(requests.map(r => r.query), ["*IDN?", "READ?", "FETC?", "READ?"])
+  let trace : @moonscpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"ACME,meter,1,2.0\r\n", },
+      { request: requests[1], bytes: b"3.3\n", },
+      { request: requests[2], bytes: b" +5.001e0,4.999, +5.05\r\n", },
+      { request: requests[3], bytes: b"3.4\n", },
+    ],
+    failure: None,
+  }
+  let saved = trace.to_json().stringify()
+  let replay = plan.evaluate(@moonscpi.Trace::parse(saved[:]))
+  assert_eq(replay.status(), 0)
+  assert_eq(replay.readings.map(r => r.value), [3.3, 5.001, 4.999, 5.05, 3.4])
+  assert_eq(replay.readings.map(r => r.index), [0, 0, 1, 2, 0])
+  assert_eq(replay.readings[1].unit, "V")
+  assert_eq(replay.readings[1].seconds, None)
+  for
+    invalid in [
+      b"5,5\n", b"5,5,5,5\n", b"5,5,5,\n", b"5,,5\n", b"5,NaN,5\n", b"5,1e999,5\n",
+      b"5,5,5",
+    ] {
+    trace.exchanges[2] = { request: requests[2], bytes: invalid, }
+    let report = plan.evaluate(trace)
+    assert_eq(report.status(), 1)
+    assert_eq(report.readings.map(r => r.value), [3.3])
+  }
+  trace.exchanges[0] = { request: requests[0], bytes: b"ACME,meter,11,2.0\n", }
+  let rejected = plan.evaluate(trace)
+  assert_eq(rejected.status(), 1)
+  assert_eq(rejected.readings.length(), 0)
+  assert_true(rejected.failure.unwrap().contains("exact plan identity"))
+}
+
+///|
+test "buffered steps require an explicit integer sample count and a non-profile plan" {
+  for
+    config in [
+      (
+        #|{"name":"n","steps":[{"kind":"scalar-list","name":"x","query":"FETC?"}]}
+      ),
+      (
+        #|{"name":"n","steps":[{"kind":"scalar-list","name":"x","query":"FETC?","samples":101}]}
+      ),
+      (
+        #|{"name":"n","steps":[{"kind":"scalar-list","name":"x","query":"FETC?","samples":2.5}]}
+      ),
+      (
+        #|{"name":"n","profile":"keysight-e36300","steps":[{"kind":"scalar-list","name":"x","query":"FETC?","samples":3}]}
+      ),
+      (
+        #|{"name":"n","expected_idn_prefix":"ACME,","expected_idn":"ACME,meter","steps":[{"kind":"scalar-list","name":"x","query":"FETC?","samples":3}]}
+      ),
+    ] {
+    let parsed = Ok(@moonscpi.Plan::parse(config[:])) catch { e => Err(e) }
+    assert_true(parsed is Err(@moonscpi.PlanError(_)))
+  }
 }
