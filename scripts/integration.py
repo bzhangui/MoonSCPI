@@ -20,7 +20,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
-from team_checks import check_team_workflow
+from team_checks import check_team_workflow, instrument
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +141,75 @@ def check_scenarios(binary, artifacts):
         (artifacts / f"{name}.report.json").write_text(online, encoding="utf-8")
         (artifacts / f"{name}.csv").write_text(sheet, encoding="utf-8")
         print(f"PASS {name}: TCP report, byte-exact capture, offline replay and CSV")
+
+
+def check_buffered_readings(binary, artifacts, root):
+    plan = ROOT / "examples" / "dmm-buffered.json"
+    output = artifacts / "buffered-readings"
+    output.mkdir(exist_ok=True)
+    preview = json.loads(call(binary, "check", plan, "--json").stdout)
+    assert preview["format"] == "moonscpi-plan-requests-v1"
+    assert preview["expected_idn"] == "MoonSCPI,SimDMM,DEMO,1.0" and preview["expected_idn_prefix"] is None
+    requests = [{"query_number": n, "query": q, "mode": "text"}
+                for n, q in enumerate(["*IDN?", "FETC?"], start=1)]
+    assert preview["requests"] == requests
+    (output / "requests.json").write_text(json.dumps(preview, indent=2), encoding="utf-8")
+    scope = json.loads(call(binary, "check", ROOT / "examples" / "scope.json", "--json").stdout)
+    assert [row["mode"] for row in scope["requests"]] == ["text", "text", "block-lf"]
+    channels = json.loads(call(binary, "check", ROOT / "examples" / "keysight-e36300.json", "--json").stdout)
+    assert channels["profile"] == "keysight-e36300"
+    assert any(" (@" in row["query"] for row in channels["requests"])
+
+    archive = root / "buffered session"
+    with instrument(binary, root, "dmm") as (host, port):
+        result = call(binary, "run", plan, host, port, "--output-dir", archive)
+    report = json.loads(result.stdout)
+    verify_readings(report, [5.001, 4.999, 5.0])
+    recorded = json.loads((archive / "trace.json").read_bytes())
+    assert [row["query"] for row in recorded["exchanges"]] == ["*IDN?", "FETC?"]
+    assert [row["index"] for row in report["readings"]] == [0, 1, 2]
+    assert all(row["unit"] == "V" for row in report["readings"])
+    assert call(binary, "replay", archive / "plan.json", archive / "trace.json").stdout == result.stdout
+    shutil.copytree(archive, output / "session", dirs_exist_ok=True)
+
+    identity = (IDN, preview["expected_idn"].encode() + b"\r\n")
+    cases = [
+        ("short", [(b"FETC?\n", b"5,5\n")], "exactly 3", 0),
+        ("extra", [(b"FETC?\n", b"5,5,5,5\n")], "exactly 3", 0),
+        ("non-numeric", [(b"FETC?\n", b"5,bad,5\n")], "sample 2", 0),
+        ("limit", [(b"FETC?\n", b"5,5.1,5\r\n")], None, 3),
+    ]
+    for name, replies, diagnostic, length in cases:
+        response = query(binary, "run", plan, [identity, *replies], status=1 if diagnostic else 2)
+        row = json.loads(response.stdout)
+        assert len(row["readings"]) == length
+        if diagnostic:
+            assert diagnostic in row["failure"]
+        else:
+            assert [reading["passed"] for reading in row["readings"]] == [True, False, True]
+        (output / f"{name}.json").write_text(response.stdout, encoding="utf-8")
+    impostor = (IDN, b"MoonSCPI,SimDMM,DEMO,1.01\r\n")
+    result = query(binary, "run", plan, [impostor], status=1)
+    rejected = json.loads(result.stdout)
+    assert "exact plan identity" in rejected["failure"] and rejected["readings"] == []
+    (output / "wrong-identity.json").write_text(result.stdout, encoding="utf-8")
+
+    normal = [identity, (b"FETC?\n", b"5.001,4.999,5\r\n")]
+    drift = [identity, (b"FETC?\n", b"5.001,5.25,5\r\n")]
+    before, _ = call_batch(binary, root, plan, [normal], 0, "buffered baseline")
+    after, _ = call_batch(binary, root, plan, [drift], 2, "buffered candidate")
+    _, details = read_diff(binary, before, after, root / "buffered diff", 2,
+                           "--tolerances", ROOT / "examples" / "tolerances.json")
+    changes = details[0]["readings"]
+    assert changes["stable"] == 2 and changes["beyond_tolerance"] == 1
+    assert changes["details"][0]["index"] == 1 and changes["details"][0]["verdict_changed"]
+    package = root / "buffered-proof.zip"
+    call(binary, "bundle", before, after, package, "--tolerances", ROOT / "examples" / "tolerances.json")
+    verified = json.loads(call(binary, "bundle-verify", package).stdout)
+    assert verified["diff_status"] == 2
+    shutil.copyfile(package, output / package.name)
+    (output / "comparison.json").write_text(json.dumps(details[0], indent=2), encoding="utf-8")
+    print("PASS buffered DMM: request preview, exact identity, one-query acquisition, replay and baseline evidence")
 
 
 def check_encodings(binary, root):
@@ -1263,6 +1332,7 @@ def main():
         check_recoverable_jobs(binary, args.artifacts, root)
         check_team_workflow(binary, args.artifacts, root, call)
         check_reviewer_demo(binary, args.artifacts, root, version)
+        check_buffered_readings(binary, args.artifacts, root)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

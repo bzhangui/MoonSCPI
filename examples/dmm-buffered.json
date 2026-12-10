@@ -1,0 +1,15 @@
+{
+  "name": "Buffered DMM voltage",
+  "expected_idn": "MoonSCPI,SimDMM,DEMO,1.0",
+  "steps": [
+    {
+      "kind": "scalar-list",
+      "name": "voltage",
+      "query": "FETC?",
+      "samples": 3,
+      "unit": "V",
+      "min": 4.95,
+      "max": 5.05
+    }
+  ]
+}

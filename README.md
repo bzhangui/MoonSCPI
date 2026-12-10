@@ -19,12 +19,13 @@ python scripts/integration.py
 | --- | --- |
 | [示波器](examples/scope.json) | 读取波形前导和二进制样本，按采样间隔、参考点及幅值系数还原 5 个时间／电压点 |
 | [数字万用表](examples/dmm.json) | 连续 3 次 `READ?`，得到 5.001、4.999、5.000 V，逐次对上下限判定 |
+| [数字万用表缓冲读数](examples/dmm-buffered.json) | 一次 `FETC?` 接收三条电压，核验仪器完整身份，并逐值判定 |
 | [直流电源](examples/power.json) | 读回 4.98 V 和 0.25 A。异常测试把电流改成 0.80 A，CSV 保留两项读数，进程返回 2 |
 | [Keysight E36300 通道读回](examples/keysight-e36300.json) | 按型号核验身份，查询指定通道的电压和电流，归档同一次运行的计划、读数、判定和原始响应 |
 
 ## 安装和使用
 
-在 v0.10.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。台架团队功能曾使用 1.0 开发版本号，本轮按 Mooncakes 支持的 0.x 版本编号统一交付源码和 CLI。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.11.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -37,6 +38,7 @@ moonscpi demo-verify review-output
 
 ```sh
 moonscpi check examples/scope.json
+moonscpi check examples/dmm-buffered.json --json
 moonscpi replay examples/scope.json _build/demo/scope.trace.json --csv
 moonscpi replay _build/demo/keysight-e36300/plan.json _build/demo/keysight-e36300/trace.json
 ```
@@ -49,7 +51,9 @@ moonscpi capture bench.json 192.0.2.10 5025 > bench.trace.json
 moonscpi replay bench.json bench.trace.json
 ```
 
-通用计划支持 `scalar`（单个数值，可重复采样）和 `waveform`（Keysight InfiniiVision 风格十字段前导加定长二进制块），查询使用单条无参数命令。连接后首先发送 `*IDN?`。E36300 模板额外接受结构化的 `channel`，由 MoonBit 生成指定通道查询，详见 [E36300 使用指南](docs/e36300.md)。
+通用计划支持 `scalar`（单个数值，可重复采样）、`scalar-list`（一次查询读取定量的逗号分隔数值）和 `waveform`（Keysight InfiniiVision 风格十字段前导加定长二进制块）。连接后首先发送 `*IDN?`。可用 `expected_idn` 锁定完整身份，并用 `check --json` 离线核对发送顺序和预期响应类型。缓冲采集与本机仿真的步骤见[缓冲读数指南](docs/buffered-readings.md)。
+
+通用计划使用单条无参数查询。E36300 模板额外接受结构化的 `channel`，由 MoonBit 生成指定通道查询，详见 [E36300 使用指南](docs/e36300.md)。
 
 文本支持 LF／CRLF，波形支持 8／16 位有符号或无符号、双字节大小端及三种结束符。默认对连接及每条请求分别设 3 秒超时。计划最多 64 步、256 次查询，响应上限为 16 KiB 文本或 1 MiB 二进制载荷，完整记录上限为 4 MiB，单份报告最多 20 万条数据点。
 

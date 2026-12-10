@@ -1,0 +1,8 @@
+{
+  "format": "moonscpi-simulator-v1",
+  "profile": "dmm",
+  "port": 0,
+  "sessions": 1,
+  "fault": "none",
+  "drift": 0.0
+}

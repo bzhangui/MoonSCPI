@@ -91,6 +91,10 @@ fn Simulator::measurement(
     (SimPower | SimPowerPro, "MEAS:CURR?") => "0.25"
     (SimDmm, "READ?") =>
       ([5.001, 4.999, 5.0][sample % 3] + self.drift).to_string()
+    (SimDmm, "FETC?" | "FETCH?") =>
+      [5.001, 4.999, 5.0]
+      .map(value => (value + self.drift).to_string())
+      .join(",")
     (SimScope, "WAV:PRE?") =>
       "0,0,5,1,0.001,-0.001,1,0.02," + (-0.25 + self.drift).to_string() + ",100"
     (SimScope, "WAV:DATA?") => return b"#15\x64\x7d\x9b\x5a\x69\n"

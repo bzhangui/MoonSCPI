@@ -97,6 +97,28 @@ test "compile and run a consumer-authored two-channel SCPI plan" {
   assert_eq(truncated.status(), 1)
   assert_eq(truncated.readings.length(), 1)
 }
+
+///|
+test "inspect and evaluate a consumer-authored buffered meter plan" {
+  let plan_text =
+    #|{"name":"consumer meter","expected_idn":"LAB,METER,10,1.0","steps":[{"kind":"scalar-list","name":"voltage","query":"FETC?","samples":2,"unit":"V","max":5.1}]}
+  let plan = @scpi.Plan::parse(plan_text)
+  let requests = plan.requests()
+  assert_eq(requests.map(request => request.query), ["*IDN?", "FETC?"])
+  assert_true(plan.describe_requests().stringify().contains("LAB,METER,10,1.0"))
+  let trace : @scpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"LAB,METER,10,1.0\\r\\n" },
+      { request: requests[1], bytes: b"5.0,5.2\\r\\n" },
+    ],
+    failure: None,
+  }
+  let report = plan.evaluate(trace)
+  assert_eq(report.status(), 2)
+  assert_eq(report.readings.map(reading => reading.value), [5.0, 5.2])
+  trace.exchanges[0] = { request: requests[0], bytes: b"LAB,METER,11,1.0\\n" }
+  assert_eq(plan.evaluate(trace).readings.length(), 0)
+}
 ''', encoding="utf-8")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -111,12 +133,14 @@ test "compile and run a consumer-authored two-channel SCPI plan" {
                        cwd=consumer, env=env, check=True, timeout=90)
         if args.evidence:
             summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
+            buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             delivery.update(
                 tool_version=version,
                 compiler=subprocess.check_output([moonc, "-v"], env=env, text=True, timeout=15).strip(),
                 consumer_targets=["wasm", "wasm-gc", "js", "native"],
                 simulated_cases_passed=summary["passed"],
+                buffered_readings=len(buffered["readings"]),
             )
             args.evidence.parent.mkdir(parents=True, exist_ok=True)
             args.evidence.write_text(json.dumps(delivery, indent=2) + "\n", encoding="utf-8")
@@ -157,6 +181,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
         "cmd/moonscpi/review_demo.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
+        "examples/dmm-buffered.json", "examples/simulator-dmm.json", "docs/buffered-readings.md",
     }
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()

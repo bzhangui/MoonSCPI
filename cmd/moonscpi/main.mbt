@@ -1,9 +1,9 @@
 ///|
-const VERSION = "0.10.0"
+const VERSION = "0.11.0"
 
 ///|
 const HELP =
-  #|moonscpi check PLAN
+  #|moonscpi check PLAN [--json]
   #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv] [--output-dir NEW_DIR]
   #|moonscpi batch PLAN BATCH NEW_DIR [--timeout-ms N]
   #|moonscpi batch-replay ARCHIVE NEW_DIR
@@ -165,6 +165,10 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["check", path] => {
       let plan = load_plan(path)
       line("valid plan: " + plan.requests().length().to_string() + " queries")
+      0
+    }
+    ["check", path, "--json"] => {
+      line(load_plan(path).describe_requests().stringify())
       0
     }
     ["probe", host, port, .. rest] => {
