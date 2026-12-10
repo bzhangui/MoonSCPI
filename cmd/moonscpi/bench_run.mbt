@@ -229,8 +229,9 @@ async fn verify_job_artifact(
   read : JobReader,
   filename : String,
   expected : Bytes,
+  subject~ : String = "work order",
 ) -> Unit {
-  let message = "recomputed work order does not match " + filename
+  let message = "recomputed " + subject + " does not match " + filename
   let stored = read(filename, expected.length()) catch {
     error => raise UsageError(message + ": " + failure_message(error))
   }

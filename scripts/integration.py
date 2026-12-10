@@ -1199,6 +1199,44 @@ def check_recoverable_jobs(binary, artifacts, root):
     print("PASS retest: preserves prior attempts, verifies relocated ZIP and JUnit, compares pass rates and measurements")
 
 
+def check_reviewer_demo(binary, artifacts, root, version):
+    demo = root / "reviewer demo"
+    expected = {
+        "power": (0, 2), "dmm": (0, 3), "scope": (0, 5), "power-drift": (2, 2),
+        "wrong-instrument": (1, 0), "timeout": (1, 0), "scope-truncated": (1, 0),
+    }
+    summary = json.loads(call(binary, "demo", demo).stdout)
+    assert summary["tool_version"] == version and summary["passed"] == len(expected)
+    assert {row["id"]: (row["actual_exit"], row["readings"]) for row in summary["cases"]} == expected
+    assert all(row["actual_exit"] == row["expected_exit"] for row in summary["cases"])
+    assert json.loads((demo / "summary.json").read_bytes()) == summary
+    junit = ET.parse(demo / "junit.xml").getroot()
+    assert junit.get("tests") == "7" and junit.get("failures") == "0"
+    assert {case.get("name") for case in junit.findall("testcase")} == set(expected)
+    manifest = json.loads((demo / "manifest.json").read_bytes())
+    paths = {"summary.json", "junit.xml"} | {
+        f"{case}/{name}" for case in expected
+        for name in ("plan.json", "report.json", "report.csv", "trace.json", "session.json")
+    }
+    assert manifest["tool_version"] == version
+    assert len(manifest["files"]) == len(paths)
+    assert {record["path"] for record in manifest["files"]} == paths
+    for record in manifest["files"]:
+        data = (demo / record["path"]).read_bytes()
+        assert record["size"] == len(data) and record["sha256"] == hashlib.sha256(data).hexdigest()
+    call(binary, "demo", demo, status=1)
+    verify_dir = root / "moved evidence"
+    demo.rename(verify_dir)
+    assert json.loads(call(binary, "demo-verify", verify_dir.name, cwd=root).stdout) == summary
+    shutil.copytree(verify_dir, artifacts / "reviewer-demo", dirs_exist_ok=True)
+    path = verify_dir / "power" / "report.csv"
+    data = path.read_bytes()
+    path.write_bytes(b"!" + data[1:])
+    error = call(binary, "demo-verify", verify_dir, status=1)
+    assert "recomputed demo does not match power/report.csv" in error.stderr and not error.stdout
+    print("PASS reviewer demo: seven simulated cases, relocated evidence, overwrite and tamper rejection")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
@@ -1224,6 +1262,7 @@ def main():
         check_work_order(binary, args.artifacts, root)
         check_recoverable_jobs(binary, args.artifacts, root)
         check_team_workflow(binary, args.artifacts, root, call)
+        check_reviewer_demo(binary, args.artifacts, root, version)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

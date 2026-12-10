@@ -1,5 +1,5 @@
 ///|
-const VERSION = "1.0.0"
+const VERSION = "1.1.0"
 
 ///|
 const HELP =
@@ -28,6 +28,8 @@ const HELP =
   #|moonscpi baseline-review BEFORE_ZIP CANDIDATE_ZIP --catalog JSON --baseline-id ID
   #|moonscpi baseline-promote BEFORE_ZIP CANDIDATE_ZIP --catalog JSON --baseline-id ID --review-sha256 HASH --new-id NEW_ID --approved-by NAME --reason TEXT --output-dir NEW_DIR
   #|moonscpi simulate CONFIG
+  #|moonscpi demo NEW_DIR
+  #|moonscpi demo-verify DIR
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -191,6 +193,8 @@ async fn run(args : ArrayView[String]) -> Int32 {
       pack_lab(job, catalog, folder)
     ["lab-check", folder] => check_lab(folder)
     ["simulate", config] => simulate_instrument(config)
+    ["demo", output] => reviewer_demo(output)
+    ["demo-verify", folder] => verify_reviewer_demo(folder)
     [
       "baseline-review",
       before,
