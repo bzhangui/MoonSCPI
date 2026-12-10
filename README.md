@@ -24,7 +24,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.9.1 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。Mooncakes 的 v0.2.0 包覆盖计划、仪器采集和单次回放。复验工单、续测及证据 ZIP 时使用当前源码或同版本的原生包。
+在 v1.0.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，解压和仿真复现步骤见[工单验收指南](docs/bench-job.md)。Mooncakes 的 v0.2.0 包覆盖计划、仪器采集和单次回放。复验团队流程时使用 v1.0.0 源码或同版本的原生包。
 
 ```sh
 moonscpi check examples/scope.json
@@ -114,6 +114,10 @@ moonscpi job-verify _build/demo/work-order --catalog examples/baseline-catalog.j
 
 持续运行的工单可用 `job-start` 创建工作区，`job-resume` 续测，`job-retest` 定点复测。同一端点串行，不同端点限并发。快照生成 JUnit 和完整尝试历史，支持整包交接和跨工单对比。仿真会在 `_build/demo/recovery/` 写出可复验的样例。[续测与交接指南](docs/recoverable-jobs.md)
 
+## 团队接入
+
+`lab-pack` 和 `lab-check` 用于交接并预检完整台架配置。`simulate` 提供电源、万用表与示波器的本机 TCP 仿真。`baseline-review` 和 `baseline-promote` 核对候选读数、计划与容差，记录审批并保留历史。`job-trend` 汇总已核验的多份工单。完整仿真与原生包复现见[台架团队使用指南](docs/team-workflow.md)。
+
 ## 测试与实现范围
 
 ```sh
@@ -122,6 +126,7 @@ moon check --target all --deny-warn
 moon test --target all --deny-warn
 moon build --target all --deny-warn
 python scripts/package_smoke.py
+python scripts/compatibility.py
 python scripts/cli_bundle.py
 ```
 
