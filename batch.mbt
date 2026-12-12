@@ -3,6 +3,7 @@ pub struct Board {
   id : String
   host : String
   port : Int32
+  endpoint : Endpoint
 }
 
 ///|
@@ -49,7 +50,12 @@ fn read_board(value : Json, path : String) -> Board raise ScpiError {
       path + " requires a host and an integer port from 1 to 65535",
     )
   }
-  { id, host, port: port.to_int(), }
+  {
+    id,
+    host,
+    port: port.to_int(),
+    endpoint: Endpoint::tcp(host, port.to_int()),
+  }
 }
 
 ///|

@@ -223,17 +223,17 @@ pub fn BenchPlan::bind(
     guard bindings.get(role.name) is Some(item) else {
       raise PlanError("missing bench role: " + role.name)
     }
-    let fields = object(item, role.name)
-    known(fields, ["host", "port"], role.name)
-    let value = Json::object(
-      Map([
-        ("id", Json(role.name)),
-        ("host", fields.get("host").unwrap_or(Json::null())),
-        ("port", fields.get("port").unwrap_or(Json::null())),
-      ]),
-    )
-    let board = read_board(value, role.name)
-    let key = (board.host.to_lower(), board.port)
+    let endpoint = parse_endpoint(item)
+    guard endpoint.script is None else {
+      raise PlanError("offline transport cannot replace a bench role")
+    }
+    let board : Board = {
+      id: role.name,
+      host: endpoint.host,
+      port: endpoint.port,
+      endpoint,
+    }
+    let key = endpoint.key()
     guard !endpoints.contains(key) else {
       raise PlanError("duplicate bench endpoint: " + role.name)
     }

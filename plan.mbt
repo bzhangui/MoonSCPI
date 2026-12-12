@@ -200,8 +200,13 @@ fn read_step(
   }
   let limits = { lower, upper, }
   let common = ["kind", "name", "query", "unit", "min", "max", "timeout_ms"]
-  if profile is Some(_) && kind != "scalar" {
-    raise PlanError(path + ": the keysight-e36300 profile accepts scalar steps")
+  if profile is Some(_) &&
+    kind != "scalar" &&
+    !(profile is Some(Rigol) && kind == "waveform") &&
+    !(profile is Some(Keithley) &&
+    kind == "scalar-list" &&
+    query.to_upper() == "FETC?") {
+    raise PlanError(path + ": unsupported step for instrument profile")
   }
   let step = match kind {
     "scalar" | "scalar-list" => {
@@ -253,6 +258,13 @@ fn read_step(
         "crlf" => CRLF
         "none" => NoTerminator
         _ => raise PlanError(path + ".terminator must be lf, crlf or none")
+      }
+      if profile is Some(Rigol) &&
+        !(preamble.to_upper() == ":WAV:PRE?" &&
+        query.to_upper() == ":WAV:DATA?" &&
+        encoding is U8 &&
+        unit == "V") {
+        raise PlanError("rigol-ds1000z needs :WAV:PRE?, :WAV:DATA?, u8 and V")
       }
       Waveform(name~, preamble~, query~, encoding~, terminator~, unit~, limits~)
     }
@@ -407,6 +419,10 @@ pub fn Plan::describe_requests(self : Plan) -> Json {
       Json::object(fields)
     })
   let profile = match self.profile {
+    Some(Keithley) => Json("keithley-2000")
+    Some(Load8600) => Json("bk-8600")
+    Some(Rigol) => Json("rigol-ds1000z")
+    Some(Descriptor(value, _, _, _)) => value
     Some(KeysightE36300) => Json("keysight-e36300")
     None => Json::null()
   }

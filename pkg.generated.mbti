@@ -21,6 +21,8 @@ pub fn csv_text(String) -> String
 
 pub fn decode(Mode, BytesView) -> Response raise ScpiError
 
+pub fn instrument_list() -> @json.Json
+
 pub fn valid_endpoint(String, Int32) -> Bool
 
 // Errors
@@ -95,6 +97,7 @@ pub struct Board {
   id : String
   host : String
   port : Int32
+  endpoint : Endpoint
 }
 
 pub(all) struct CaptureWindow {
@@ -129,6 +132,24 @@ pub(all) enum Encoding {
   U16BE
   I16BE
 }
+
+pub struct Endpoint {
+  transport : String
+  host : String
+  port : Int32
+  resource : String
+  baud : Int32
+  bits : Int32
+  stops : Int32
+  parity : Int32
+  flow : Int32
+  script : Trace?
+  ending : String
+}
+pub fn Endpoint::key(Self) -> String
+pub fn Endpoint::parse(StringView) -> Self raise ScpiError
+pub fn Endpoint::simulated(Self) -> Bool
+pub fn Endpoint::tcp(String, Int32) -> Self
 
 pub(all) struct Exchange {
   request : Request
@@ -186,6 +207,7 @@ pub fn Mode::name(Self) -> String
 pub struct Plan {
   // private fields
 }
+pub fn Plan::check_endpoint(Self, Endpoint) -> Unit raise ScpiError
 pub fn Plan::compare_readings(Self, Self, ArrayView[Reading], ArrayView[Reading], Tolerances) -> ReadingsDiff
 pub fn Plan::configuration_at(Self, Int32, Response) -> ConfigurationReading?
 pub fn Plan::describe_requests(Self) -> @json.Json
@@ -193,6 +215,7 @@ pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::preflight_count(Self) -> Int32
 pub fn Plan::requests(Self) -> Array[Request]
+pub fn Plan::retry_safe(Self) -> Bool
 pub fn Plan::scheduled_requests(Self) -> Array[(Request, Int32?)]
 pub fn Plan::session_timeout_ms(Self) -> Int32?
 pub fn Plan::verify_identification(Self, Response) -> String raise ScpiError

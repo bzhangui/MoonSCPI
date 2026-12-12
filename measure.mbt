@@ -92,6 +92,7 @@ fn wave_points(
   unit : String,
   limits : Limits,
   results : Array[Reading],
+  rigol : Bool,
 ) -> Unit raise ScpiError {
   guard decode(preamble.request.mode, preamble.bytes[:]) is Line(header) &&
     decode(block.request.mode, block.bytes[:]) is Binary(payload) else {
@@ -159,7 +160,11 @@ fn wave_points(
       }
     }
     let seconds = (index.to_double() - rx) * dx + ox
-    let value = (raw.to_double() - ry) * dy + oy
+    let value = if rigol {
+      (raw.to_double() - oy - ry) * dy
+    } else {
+      (raw.to_double() - ry) * dy + oy
+    }
     guard !seconds.is_inf() &&
       !value.is_inf() &&
       !seconds.is_nan() &&
@@ -226,7 +231,16 @@ fn Plan::read_steps(
           exchanges.get(index + 1) is Some(block) else {
           return
         }
-        wave_points(preamble, block, encoding, name, unit, limits, readings)
+        wave_points(
+          preamble,
+          block,
+          encoding,
+          name,
+          unit,
+          limits,
+          readings,
+          self.profile is Some(Rigol),
+        )
         index += 2
       }
     }
