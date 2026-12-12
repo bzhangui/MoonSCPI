@@ -29,6 +29,7 @@ pub struct BenchPlan {
   name : String
   roles : Array[BenchRole]
   max_window_ms : Int32
+  stability : Stability?
   priv metrics : Array[BenchMetric]
 }
 
@@ -98,7 +99,7 @@ pub fn BenchPlan::parse(text : StringView) -> BenchPlan raise ScpiError {
   let fields = object(value, "bench plan")
   known(
     fields,
-    ["format", "name", "roles", "metrics", "max_window_ms"],
+    ["format", "name", "roles", "metrics", "max_window_ms", "stability"],
     "bench plan",
   )
   guard fields.get("format") is Some(String("moonscpi-bench-plan-v1")) &&
@@ -196,6 +197,7 @@ pub fn BenchPlan::parse(text : StringView) -> BenchPlan raise ScpiError {
     name: required_text(fields, "name", "bench plan"),
     roles,
     max_window_ms,
+    stability: read_stability(fields.get("stability"), roles),
     metrics,
   }
 }

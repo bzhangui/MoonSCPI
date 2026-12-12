@@ -15,6 +15,8 @@ pub const MAX_REPORT_POINTS : Int32 = 200000
 
 pub const MAX_TEXT_BYTES : Int32 = 16384
 
+pub fn analyze_attempts(Array[Int32]) -> AttemptQuality
+
 pub fn csv_text(String) -> String
 
 pub fn decode(Mode, BytesView) -> Response raise ScpiError
@@ -32,6 +34,13 @@ pub(all) suberror ScpiError {
 pub fn ScpiError::message(Self) -> String
 
 // Types and methods
+pub struct AttemptQuality {
+  recovered : Bool
+  intermittent : Bool
+  longest_failure : Int32
+  transitions : Int32
+}
+
 pub struct Batch {
   name : String
   boards : Array[Board]
@@ -58,6 +67,7 @@ pub struct BenchPlan {
   name : String
   roles : Array[BenchRole]
   max_window_ms : Int32
+  stability : Stability?
   // private fields
 }
 pub fn BenchPlan::bind(Self, StringView) -> Array[Board] raise ScpiError
@@ -71,6 +81,9 @@ pub struct BenchReport {
   measurements : Array[BenchMeasurement]
   // private fields
 }
+pub fn BenchReport::efficiency(Self) -> Double?
+pub fn BenchReport::load_regulation(Self, Self) -> Double?
+pub fn BenchReport::reading(Self, String, String, String) -> Double?
 pub fn BenchReport::to_json(Self) -> @json.Json
 
 pub struct BenchRole {
@@ -131,6 +144,7 @@ pub fn Limits::contains(Self, Double) -> Bool
 
 pub struct MatrixBoard {
   id : String
+  model : String
   revision : String
 }
 
@@ -230,6 +244,19 @@ pub(all) enum Response {
   Line(String)
   Binary(Bytes)
 }
+
+pub struct Stability {
+  role : String
+  query : String
+  lower : Double
+  upper : Double
+  spread : Double
+  count : Int32
+  interval_ms : Int32
+  deadline_ms : Int32
+}
+pub fn Stability::decode(Self, Response) -> Double raise ScpiError
+pub fn Stability::ready(Self, Array[Double]) -> Bool
 
 pub(all) enum Step {
   Scalar(name~ : String, query~ : String, samples~ : Int32, unit~ : String, limits~ : Limits)

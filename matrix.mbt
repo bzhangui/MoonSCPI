@@ -1,6 +1,7 @@
 ///|
 pub struct MatrixBoard {
   id : String
+  model : String
   revision : String
 }
 
@@ -60,11 +61,12 @@ pub fn MatrixPlan::parse(text : StringView) -> MatrixPlan raise ScpiError {
     round_count == round_count.to_int().to_double() &&
     !board_items.is_empty() &&
     !condition_items.is_empty() &&
-    board_items.length() <= 72 &&
-    condition_items.length() <= 72 &&
-    board_items.length() * condition_items.length() * round_count.to_int() <= 72 else {
+    board_items.length() <= 128 &&
+    condition_items.length() <= 128 &&
+    board_items.length() * condition_items.length() * round_count.to_int() <=
+    128 else {
     raise PlanError(
-      "expected a matrix v1 with 1..8 rounds and 1..72 total points",
+      "expected a matrix v1 with 1..8 rounds and 1..128 total points",
     )
   }
   let name = required_text(data, "name", "matrix")
@@ -75,7 +77,7 @@ pub fn MatrixPlan::parse(text : StringView) -> MatrixPlan raise ScpiError {
   let board_ids = Map([])
   let boards = board_items.map(item => {
     let fields = object(item, "matrix board")
-    known(fields, ["id", "revision"], "matrix board")
+    known(fields, ["id", "revision", "model"], "matrix board")
     let id = matrix_id(fields, "id", "matrix board")
     let revision = matrix_id(fields, "revision", "matrix board")
     let key = id.to_lower()
@@ -83,7 +85,12 @@ pub fn MatrixPlan::parse(text : StringView) -> MatrixPlan raise ScpiError {
       raise PlanError("duplicate matrix board: " + id)
     }
     board_ids[key] = true
-    { id, revision, }
+    let model = if fields.contains("model") {
+      matrix_id(fields, "model", "matrix board")
+    } else {
+      ""
+    }
+    { id, revision, model, }
   })
   let condition_ids = Map([])
   let conditions = condition_items.map(item => {
@@ -119,6 +126,7 @@ pub fn MatrixPlan::parse(text : StringView) -> MatrixPlan raise ScpiError {
         fields["name"] = Json(
           name +
           " / " +
+          (if board.model == "" { "" } else { board.model + " / " }) +
           board.id +
           " / " +
           board.revision +

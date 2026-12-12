@@ -48,6 +48,25 @@ fn bench_read_proof(data : Bytes) -> BenchProof raise {
     let raw = reader.get("roles/" + role.name + ".json", 12582912)
     @scpi.BenchCapture::parse(@utf8.decode(raw[:])[:])
   })
+  if plan.stability is Some(rule) {
+    let raw = reader.get("stability.json", 65536)
+    guard @json.parse(@utf8.decode(raw[:])[:]) is Array(items) &&
+      items.length() <= 1024 else {
+      raise UsageError("invalid stability evidence")
+    }
+    let samples = []
+    for item in items {
+      guard item is Number(value, repr=_) &&
+        value.is_finite() &&
+        !rule.ready(samples) else {
+        raise UsageError("invalid stability sample")
+      }
+      samples.push(value)
+    }
+    guard rule.ready(samples) || !captures.iter().any(c => c.window is Some(_)) else {
+      raise UsageError("measurement before stable input")
+    }
+  }
   let report = plan.evaluate(captures)
   reader.match_report("report.json", report.to_json())
   for file in manifest.files {
@@ -101,6 +120,7 @@ async fn bench_verify(path : String, previous : String?) -> Int32 {
 async fn bench_capture_locked(
   plan : @scpi.BenchPlan,
   bindings : Array[@scpi.Board],
+  samples : Array[Double],
   timeout_ms : Int32,
 ) -> Array[@scpi.BenchCapture] {
   let home = match @env.get_env_var("LOCALAPPDATA") {
@@ -143,7 +163,7 @@ async fn bench_capture_locked(
       }
     }
   })
-  @runner.capture_bench(plan, bindings, timeout_ms~)
+  @runner.capture_bench(plan, bindings, timeout_ms~, samples~)
 }
 
 ///|
@@ -162,7 +182,8 @@ async fn run_bench_attempt(
   let parent = previous.map(proof => proof.digest)
   let plan = @scpi.BenchPlan::parse(@utf8.decode(source[:], ignore_bom=true)[:])
   let bindings = plan.bind(@utf8.decode(layout[:], ignore_bom=true)[:])
-  let captures = bench_capture_locked(plan, bindings, timeout_ms)
+  let samples = []
+  let captures = bench_capture_locked(plan, bindings, samples, timeout_ms)
   let report = plan.evaluate(captures)
   let writer = EvidenceWriter::new()
   let header = Json::object(
@@ -175,6 +196,12 @@ async fn run_bench_attempt(
       ),
     ]),
   )
+  if plan.stability is Some(_) {
+    writer.add(
+      "stability.json",
+      json_bytes(Json::array(samples.map(v => Json(v))))[:],
+    )
+  }
   writer.add("attempt.json", json_bytes(header)[:])
   writer.add("plan.json", source[:])
   writer.add("layout.json", layout[:])

@@ -1,5 +1,7 @@
 ///|
 priv struct BenchPreflight {
+  stability : @scpi.Stability?
+  samples : Array[Double]
   roles : Int32
   mut arrived : Int32
   mut accepted : Bool
@@ -34,6 +36,7 @@ async fn BenchPreflight::wait(self : BenchPreflight) -> Bool {
 pub async fn capture_bench(
   plan : @scpi.BenchPlan,
   bindings : Array[@scpi.Board],
+  samples~ : Array[Double] = [],
   timeout_ms~ : Int32 = 3000,
 ) -> Array[@scpi.BenchCapture] {
   guard bindings.length() == plan.roles.length() && bindings.length() > 0 else {
@@ -49,6 +52,8 @@ pub async fn capture_bench(
     seen[endpoint] = true
   }
   let preflight = {
+    stability: plan.stability,
+    samples,
     roles: bindings.length(),
     arrived: 0,
     accepted: true,
@@ -67,6 +72,7 @@ pub async fn capture_bench(
         timeout_ms,
         Some(preflight),
         origin,
+        validate_role=role.name,
       )
       { role: role.name, trace, window, }
     })

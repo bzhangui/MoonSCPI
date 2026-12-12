@@ -8,7 +8,7 @@ import {
 // Values
 pub async fn capture(@moonscpi.Plan, String, port? : Int32, timeout_ms? : Int32) -> @moonscpi.Trace
 
-pub async fn capture_bench(@moonscpi.BenchPlan, Array[@moonscpi.Board], timeout_ms? : Int32) -> Array[@moonscpi.BenchCapture]
+pub async fn capture_bench(@moonscpi.BenchPlan, Array[@moonscpi.Board], samples? : Array[Double], timeout_ms? : Int32) -> Array[@moonscpi.BenchCapture]
 
 pub async fn capture_checked(@moonscpi.Plan, String, (String) -> Unit raise @moonscpi.ScpiError, port~ : Int32, timeout_ms~ : Int32) -> @moonscpi.Trace
 

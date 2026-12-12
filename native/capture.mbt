@@ -106,6 +106,7 @@ async fn capture_on_socket(
   timeout_ms : Int32,
   coordinate : BenchPreflight?,
   origin : Int64,
+  validate_role~ : String = "",
 ) -> (@scpi.Trace, @scpi.CaptureWindow?) {
   let exchanges : Array[@scpi.Exchange] = []
   let mut arrived = false
@@ -123,6 +124,26 @@ async fn capture_on_socket(
     let mut remaining = @scpi.MAX_CAPTURE_BYTES
     for index, entry in plan.scheduled_requests() {
       if index == plan.preflight_count() && coordinate is Some(preflight) {
+        if preflight.stability is Some(rule) && rule.role == validate_role {
+          progress.context = "settling " + rule.query
+          @aio.with_timeout(rule.deadline_ms, () => {
+            while !rule.ready(preflight.samples) {
+              guard preflight.samples.length() < 1024 else {
+                raise @scpi.MeasurementError("stability sample limit")
+              }
+              if !preflight.samples.is_empty() {
+                @aio.sleep(rule.interval_ms)
+              }
+              progress.received = 0
+              let (reading, _) = exchange(
+                socket,
+                { query: rule.query, mode: Text, },
+                progress,
+              )
+              preflight.samples.push(rule.decode(reading))
+            }
+          })
+        }
         arrived = true
         progress.context = "bench preflight"
         progress.stage = "barrier"
