@@ -379,6 +379,12 @@ pub fn Plan::requests(self : Plan) -> Array[Request] {
 }
 
 ///|
+/// Queries that must succeed before measurement queries can be sent.
+pub fn Plan::preflight_count(self : Plan) -> Int32 {
+  1 + self.configuration_checks.length()
+}
+
+///|
 pub fn Plan::session_timeout_ms(self : Plan) -> Int32? {
   self.session_timeout_ms
 }

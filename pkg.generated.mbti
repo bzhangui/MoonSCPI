@@ -38,10 +38,55 @@ pub struct Batch {
 }
 pub fn Batch::parse(StringView) -> Self raise ScpiError
 
+pub(all) struct BenchCapture {
+  role : String
+  trace : Trace
+  window : CaptureWindow?
+}
+pub fn BenchCapture::parse(StringView) -> Self raise ScpiError
+pub fn BenchCapture::to_json(Self) -> @json.Json
+
+pub struct BenchMeasurement {
+  name : String
+  value_mv : Double?
+  status : Int32
+  reason : String?
+  // private fields
+}
+
+pub struct BenchPlan {
+  name : String
+  roles : Array[BenchRole]
+  max_window_ms : Int32
+  // private fields
+}
+pub fn BenchPlan::bind(Self, StringView) -> Array[Board] raise ScpiError
+pub fn BenchPlan::compare(Self, BenchReport, BenchReport) -> (Int32, @json.Json) raise ScpiError
+pub fn BenchPlan::evaluate(Self, Array[BenchCapture]) -> BenchReport raise ScpiError
+pub fn BenchPlan::parse(StringView) -> Self raise ScpiError
+
+pub struct BenchReport {
+  name : String
+  status : Int32
+  measurements : Array[BenchMeasurement]
+  // private fields
+}
+pub fn BenchReport::to_json(Self) -> @json.Json
+
+pub struct BenchRole {
+  name : String
+  plan : Plan
+}
+
 pub struct Board {
   id : String
   host : String
   port : Int32
+}
+
+pub(all) struct CaptureWindow {
+  started_ms : Int64
+  finished_ms : Int64
 }
 
 type ConfigurationCheck
@@ -100,6 +145,7 @@ pub fn Plan::configuration_at(Self, Int32, Response) -> ConfigurationReading?
 pub fn Plan::describe_requests(Self) -> @json.Json
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
+pub fn Plan::preflight_count(Self) -> Int32
 pub fn Plan::requests(Self) -> Array[Request]
 pub fn Plan::scheduled_requests(Self) -> Array[(Request, Int32?)]
 pub fn Plan::session_timeout_ms(Self) -> Int32?

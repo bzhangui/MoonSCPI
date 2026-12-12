@@ -94,7 +94,22 @@ pub async fn capture_checked(
   port~ : Int32,
   timeout_ms~ : Int32,
 ) -> @scpi.Trace {
+  capture_on_socket(plan, host, validate_idn, port, timeout_ms, None, 0L).0
+}
+
+///|
+async fn capture_on_socket(
+  plan : @scpi.Plan,
+  host : String,
+  validate_idn : (String) -> Unit raise @scpi.ScpiError,
+  port : Int32,
+  timeout_ms : Int32,
+  coordinate : BenchPreflight?,
+  origin : Int64,
+) -> (@scpi.Trace, @scpi.CaptureWindow?) {
   let exchanges : Array[@scpi.Exchange] = []
+  let mut arrived = false
+  let mut started_ms = None
   let progress : CaptureProgress = {
     context: "connect",
     stage: "connect",
@@ -107,6 +122,19 @@ pub async fn capture_checked(
     defer socket.close()
     let mut remaining = @scpi.MAX_CAPTURE_BYTES
     for index, entry in plan.scheduled_requests() {
+      if index == plan.preflight_count() && coordinate is Some(preflight) {
+        arrived = true
+        progress.context = "bench preflight"
+        progress.stage = "barrier"
+        progress.received = 0
+        preflight.arrive(true)
+        guard preflight.wait() else {
+          raise @scpi.MeasurementError(
+            "measurement skipped because another bench role failed preflight",
+          )
+        }
+        started_ms = Some(@aio.now() - origin)
+      }
       let (request, query_timeout) = entry
       progress.context = "query " +
         (index + 1).to_string() +
@@ -170,5 +198,16 @@ pub async fn capture_checked(
       )
     }
   }
-  { exchanges, failure, }
+  let window : @scpi.CaptureWindow? = started_ms.map(started_ms => {
+    started_ms,
+    finished_ms: @aio.now() - origin,
+  })
+  if coordinate is Some(preflight) {
+    if !arrived {
+      preflight.arrive(false)
+    } else if started_ms is None && failure is Some(_) {
+      preflight.reject()
+    }
+  }
+  ({ exchanges, failure, }, window)
 }
