@@ -203,11 +203,23 @@ async fn matrix_record(
       round.to_string(),
     )
   }
+  let proof = capture_point(run, folder, index, retry, timeout)
+  line(proof.json().stringify())
+  proof.report.status
+}
+
+///|
+async fn capture_point(
+  run : MatrixRun,
+  folder : String,
+  index : Int32,
+  retry : Bool,
+  timeout : Int32,
+) -> BenchProof {
   let previous = run.history[index].last()
   let point = run.plan.points[index]
   if previous is Some(proof) && !retry {
-    line(proof.json().stringify())
-    return proof.report.status
+    return proof
   }
   guard !retry || previous is Some(_) else {
     raise UsageError(
@@ -229,8 +241,8 @@ async fn matrix_record(
     timeout,
     previous,
   )
-  line(proof.json().stringify())
-  proof.report.status
+  run.history[index].push(proof)
+  proof
 }
 
 ///|

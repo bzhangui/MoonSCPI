@@ -25,7 +25,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.14.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.15.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -142,6 +142,12 @@ moonscpi job-verify _build/demo/work-order --catalog examples/baseline-catalog.j
 ## 多板多工况批次
 
 v0.14.0 的批次工单按板卡、硬件版本、工况和轮次登记采集点。操作员确认工况后，MoonSCPI 联合核验三类仪器的身份和配置。每轮独立保存，支持中止后续跑与定点复测。整批报告包含压降和纹波的中位数、最大值、极差，以及可离线重算的 ZIP 和 JUnit 门禁。两块板、三档工况、每档三轮共 18 轮的仿真可用 `python scripts/integration.py` 复现。[批次工单指南](docs/matrix-work-order.md)
+
+## 自动调度与批次质量分析
+
+v0.15.0 提供多工位并行调度、稳定窗口、失败点复测、首次通过率和间歇故障分析。离线报告可按型号、硬件修订和测量方法比较不同序列号的批次。可靠性采集单独按段保存原始响应，可恢复和复算。
+
+运行上面的集成测试后，打开 `_build/demo/quality/trend/report.html` 查看三批对比。测试使用两套本机 TCP 台架，每套包含电源、万用表、示波器与电子负载。六块仿真板、三档工况、每档五轮共 90 个采集点。另有 1,000 次独立 TCP 采集，按虚拟时间覆盖一天。[调度、报告与可靠性指南](docs/quality.md)
 
 ## 测试与实现范围
 

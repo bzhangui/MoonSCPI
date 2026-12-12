@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.14.0"
+const VERSION = "0.15.0"
 
 ///|
 const HELP =
@@ -37,6 +37,11 @@ const HELP =
   #|moonscpi bench-verify ZIP [--previous PREVIOUS_ZIP]
   #|moonscpi bench-gate BASELINE CURRENT --baseline-sha256 SHA256 --junit NEW_FILE
   #|moonscpi demo-bench NEW_DIR
+  #|moonscpi matrix-run|matrix-resume|matrix-retest-failed --parallel N --simulated|--confirm BOARD CONDITION [--stop-on-error] WORKSPACE ...
+  #|moonscpi matrix-trend NEW_DIR --baseline-sha256 SHA256 [--strict] BASELINE CURRENT ...
+  #|moonscpi endurance PLAN HOST PORT NEW_DIR CYCLES|SECONDSs INTERVAL_MS [--virtual]
+  #|moonscpi endurance-resume DIR
+  #|moonscpi endurance-verify DIR
   #|moonscpi matrix-init PLAN LAYOUT NEW_DIR
   #|moonscpi matrix-record WORKSPACE BOARD CONDITION ROUND --confirm CONDITION [--timeout-ms N]
   #|moonscpi matrix-retest WORKSPACE BOARD CONDITION ROUND --confirm CONDITION [--timeout-ms N]
@@ -215,6 +220,28 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["demo-verify", folder] => verify_reviewer_demo(folder)
     ["demo-config", folder] => configuration_demo(folder)
     ["demo-bench", folder] => multi_bench_demo(folder)
+    [
+      "matrix-run"
+      | "matrix-resume"
+      | "matrix-retest-failed" as action,
+      "--parallel",
+      count,
+      .. rest,
+    ] => schedule_matrices(action, number(count, "parallel", 8), rest)
+    ["matrix-trend", folder, "--baseline-sha256", pin, .. paths] =>
+      matrix_trend(folder, pin, paths)
+    ["endurance", plan, host, port, folder, cycles, interval, .. flags] =>
+      endurance_init(
+        plan,
+        host,
+        number(port, "port", 65535),
+        folder,
+        endurance_count(cycles, number(interval, "interval", 86400000)),
+        number(interval, "interval", 86400000),
+        flags,
+      )
+    ["endurance-resume" | "endurance-verify" as action, folder] =>
+      endurance_run(folder, action == "endurance-verify")
     ["matrix-init", plan, layout, folder] => matrix_init(plan, layout, folder)
     [
       "matrix-record"
