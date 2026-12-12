@@ -1,8 +1,13 @@
 ///|
-const VERSION = "0.15.0"
+const VERSION = "0.16.0"
 
 ///|
 const HELP =
+  #|moonscpi instrument-list
+  #|moonscpi instrument-probe ENDPOINT
+  #|moonscpi instrument-check PLAN ENDPOINT
+  #|moonscpi instrument-run PLAN ENDPOINT [--timeout-ms N] [--retries N]
+  #|moonscpi endurance-endpoint PLAN ENDPOINT NEW_DIR CYCLES INTERVAL_MS [--virtual]
   #|moonscpi check PLAN [--json]
   #|moonscpi run PLAN HOST PORT [--timeout-ms N] [--csv] [--output-dir NEW_DIR]
   #|moonscpi batch PLAN BATCH NEW_DIR [--timeout-ms N]
@@ -181,6 +186,61 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["instrument-list"] => {
+      line(@scpi.instrument_list().stringify())
+      0
+    }
+    ["instrument-probe", file] => {
+      let ep = @scpi.Endpoint::parse(read_text(file, 65536)[:])
+      let id = @runner.identify(
+        ep.host,
+        port=ep.port,
+        timeout_ms=3000,
+        endpoint=ep,
+      )
+      line(
+        Json::object(
+          Map([("idn", Json(id)), ("transport", Json(ep.transport))]),
+        ).stringify(),
+      )
+      0
+    }
+    ["instrument-check" | "instrument-run" as action, path, file, .. rest] => {
+      let plan = load_plan(path)
+      let ep = @scpi.Endpoint::parse(read_text(file, 65536)[:])
+      plan.check_endpoint(ep)
+      if action == "instrument-check" {
+        guard rest.is_empty() else { raise UsageError("unexpected options") }
+        line(plan.describe_requests().stringify())
+        return 0
+      }
+      let (timeout, retries) = match rest {
+        [] => (3000, 0)
+        ["--timeout-ms", n] => (number(n, "timeout", 60000), 0)
+        ["--retries", n] => (3000, number(n, "retries", 2))
+        ["--timeout-ms", n, "--retries", r] =>
+          (number(n, "timeout", 60000), number(r, "retries", 2))
+        _ => raise UsageError("invalid instrument-run options")
+      }
+      let (trace, attempts) = @runner.acquire(
+        plan,
+        ep,
+        timeout_ms=timeout,
+        retries~,
+      )
+      let report = plan.evaluate(trace)
+      line(
+        Json::object(
+          Map([
+            ("transport", Json(ep.transport)),
+            ("report", report.to_json()),
+            ("trace", trace.to_json()),
+            ("attempts", Json::array(attempts)),
+          ]),
+        ).stringify(),
+      )
+      report.status()
+    }
     ["check", path] => {
       let plan = load_plan(path)
       line("valid plan: " + plan.requests().length().to_string() + " queries")
@@ -230,6 +290,21 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ] => schedule_matrices(action, number(count, "parallel", 8), rest)
     ["matrix-trend", folder, "--baseline-sha256", pin, .. paths] =>
       matrix_trend(folder, pin, paths)
+    ["endurance-endpoint", plan, file, folder, cycles, interval, .. flags] => {
+      let source = read_text(file, 65536)
+      let ep = @scpi.Endpoint::parse(source[:])
+      let ms = number(interval, "interval", 86400000)
+      endurance_init(
+        plan,
+        ep.host,
+        ep.port,
+        folder,
+        endurance_count(cycles, ms),
+        ms,
+        flags,
+        endpoint=source,
+      )
+    }
     ["endurance", plan, host, port, folder, cycles, interval, .. flags] =>
       endurance_init(
         plan,
@@ -282,6 +357,7 @@ async fn run(args : ArrayView[String]) -> Int32 {
         Json::object(
           Map([
             ("role", Json(role.name)),
+            ("transport", Json(bindings[index].endpoint.transport)),
             ("host", Json(bindings[index].host)),
             ("port", Json(bindings[index].port)),
             ("plan", role.plan.describe_requests()),

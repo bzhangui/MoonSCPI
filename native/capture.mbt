@@ -1,5 +1,6 @@
 ///|
 priv struct CaptureProgress {
+  ending : String
   mut context : String
   mut stage : String
   mut received : Int32
@@ -10,18 +11,26 @@ priv suberror SessionDeadline
 
 ///|
 async fn exchange(
-  socket : @socket.Tcp,
+  socket : Wire,
   request : @scpi.Request,
   progress : CaptureProgress,
 ) -> (@scpi.Response, Bytes) {
   let decoder = @scpi.Decoder::new(request.mode)
   progress.stage = "write"
-  socket.write(@utf8.encode((request.query + "\n")[:]))
+  socket.write(@utf8.encode((request.query + progress.ending)[:]))
   while true {
     progress.stage = "read"
-    guard socket.read_some(max_len=4096) is Some(chunk) else { break }
+    guard socket.read() is Some(chunk) else { break }
     progress.received += chunk.length()
     progress.stage = "decode"
+    let chunk = if request.mode is Text &&
+      progress.ending == "\r" &&
+      chunk.length() > 0 &&
+      chunk[chunk.length() - 1] == 13 {
+      chunk[:chunk.length() - 1].to_owned() + b"\n"
+    } else {
+      chunk
+    }
     if decoder.feed(chunk[:]) is Some(response) {
       return (response, decoder.wire())
     }
@@ -54,14 +63,14 @@ pub async fn identify(
   host : String,
   port~ : Int32,
   timeout_ms~ : Int32,
+  endpoint~ : @scpi.Endpoint = @scpi.Endpoint::tcp(host, port),
 ) -> String {
   validate_endpoint(host, port, timeout_ms)
-  let socket = @aio.with_timeout(timeout_ms, () => {
-    @socket.Tcp::connect_to_host(host[:], port~)
-  })
+  let socket = @aio.with_timeout(timeout_ms, () => connect_wire(endpoint))
   defer socket.close()
   let (response, _) = @aio.with_timeout(timeout_ms, () => {
     exchange(socket, { query: "*IDN?", mode: Text, }, {
+      ending: endpoint.ending,
       context: "query 1 *IDN?",
       stage: "write",
       received: 0,
@@ -106,20 +115,22 @@ async fn capture_on_socket(
   timeout_ms : Int32,
   coordinate : BenchPreflight?,
   origin : Int64,
+  endpoint~ : @scpi.Endpoint = @scpi.Endpoint::tcp(host, port),
+  timings~ : Array[Int64] = [],
+  retryable~ : Array[Bool] = [],
   validate_role~ : String = "",
 ) -> (@scpi.Trace, @scpi.CaptureWindow?) {
   let exchanges : Array[@scpi.Exchange] = []
   let mut arrived = false
   let mut started_ms = None
   let progress : CaptureProgress = {
+    ending: endpoint.ending,
     context: "connect",
     stage: "connect",
     received: 0,
   }
   let collect : async () -> Unit = () => {
-    let socket = @aio.with_timeout(timeout_ms, () => {
-      @socket.Tcp::connect_to_host(host[:], port~)
-    })
+    let socket = @aio.with_timeout(timeout_ms, () => connect_wire(endpoint))
     defer socket.close()
     let mut remaining = @scpi.MAX_CAPTURE_BYTES
     for index, entry in plan.scheduled_requests() {
@@ -163,10 +174,12 @@ async fn capture_on_socket(
         request.query
       progress.stage = "write"
       progress.received = 0
+      let before = @aio.now()
       let (response, bytes) = @aio.with_timeout(
         query_timeout.unwrap_or(timeout_ms),
         () => exchange(socket, request, progress),
       )
+      timings.push(@aio.now() - before)
       remaining -= bytes.length()
       guard remaining >= 0 else {
         raise @scpi.FrameError("capture exceeds byte limit")
@@ -191,6 +204,10 @@ async fn capture_on_socket(
   } catch {
     error if @aio.is_being_cancelled() => raise error
     error => {
+      if !(error is SessionDeadline) &&
+        (progress.stage == "read" || progress.stage == "connect") {
+        retryable.push(true)
+      }
       let message = match error {
         SessionDeadline => "TimeoutError (session deadline)"
         @aio.TimeoutError =>
@@ -231,4 +248,49 @@ async fn capture_on_socket(
     }
   }
   ({ exchanges, failure, }, window)
+}
+
+///|
+/// Reconnect only after a transport failure. Never splice partial acquisitions.
+pub async fn acquire(
+  plan : @scpi.Plan,
+  ep : @scpi.Endpoint,
+  timeout_ms~ : Int32 = 3000,
+  retries~ : Int32 = 0,
+) -> (@scpi.Trace, Array[Json]) {
+  plan.check_endpoint(ep)
+  guard retries >= 0 && retries <= 2 && (retries == 0 || plan.retry_safe()) else {
+    raise @scpi.PlanError(
+      "retries require exact identity and repeatable queries",
+    )
+  }
+  let attempts = []
+  for i = 0; ; i = i + 1 {
+    let before = @aio.now()
+    let timings = []
+    let retryable = []
+    let (trace, _) = capture_on_socket(
+      plan,
+      ep.host,
+      _ => (),
+      ep.port,
+      timeout_ms,
+      None,
+      0L,
+      endpoint=ep,
+      timings~,
+      retryable~,
+    )
+    attempts.push(
+      Json::object(
+        Map([
+          ("elapsed_ms", Json((@aio.now() - before).to_int())),
+          ("query_ms", Json::array(timings.map(t => Json(t.to_int())))),
+          ("failure", trace.failure.map(v => Json(v)).unwrap_or(Json::null())),
+        ]),
+      ),
+    )
+    guard i < retries && !retryable.is_empty() else { return (trace, attempts) }
+    @aio.sleep(25 * (i + 1))
+  }
 }

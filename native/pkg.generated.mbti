@@ -3,16 +3,19 @@ package "bzhangui/moonscpi/native"
 
 import {
   "bzhangui/moonscpi",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub async fn acquire(@moonscpi.Plan, @moonscpi.Endpoint, timeout_ms? : Int32, retries? : Int32) -> (@moonscpi.Trace, Array[@json.Json])
+
 pub async fn capture(@moonscpi.Plan, String, port? : Int32, timeout_ms? : Int32) -> @moonscpi.Trace
 
 pub async fn capture_bench(@moonscpi.BenchPlan, Array[@moonscpi.Board], samples? : Array[Double], timeout_ms? : Int32) -> Array[@moonscpi.BenchCapture]
 
 pub async fn capture_checked(@moonscpi.Plan, String, (String) -> Unit raise @moonscpi.ScpiError, port~ : Int32, timeout_ms~ : Int32) -> @moonscpi.Trace
 
-pub async fn identify(String, port~ : Int32, timeout_ms~ : Int32) -> String
+pub async fn identify(String, port~ : Int32, timeout_ms~ : Int32, endpoint? : @moonscpi.Endpoint) -> String
 
 // Errors
 

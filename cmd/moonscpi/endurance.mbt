@@ -25,10 +25,16 @@ async fn endurance_init(
   cycles : Int32,
   interval : Int32,
   flags : ArrayView[String],
+  endpoint~ : String = "",
 ) -> Int32 {
+  let ep = if endpoint.is_empty() {
+    @scpi.Endpoint::tcp(host, port)
+  } else {
+    @scpi.Endpoint::parse(endpoint[:])
+  }
   let simulated = match flags {
     [] => false
-    ["--virtual"] if host == "127.0.0.1" || host == "::1" => true
+    ["--virtual"] if ep.simulated() => true
     _ => raise UsageError("virtual time requires a loopback simulator")
   }
   guard @scpi.valid_endpoint(host, port) else {
@@ -39,7 +45,14 @@ async fn endurance_init(
   let config = Json::object(
     Map([
       ("plan", Json(source)),
-      ("host", Json(host)),
+      (
+        "host",
+        if endpoint.is_empty() {
+          Json(host)
+        } else {
+          @json.parse(endpoint[:], reject_duplicate_keys=true)
+        },
+      ),
       ("port", Json(port.to_string())),
       ("cycles", Json(cycles.to_string())),
       ("interval", Json(interval.to_string())),
@@ -69,7 +82,6 @@ async fn endurance_run(folder : String, verify : Bool) -> Int32 {
   }
   let simulated = fields["virtual"] == Json(true)
   let plan = @scpi.Plan::parse(source[:])
-  let host = job_text(fields, "host", "endurance")
   let port = number(job_text(fields, "port", "endurance"), "port", 65535)
   let cycles = number(
     job_text(fields, "cycles", "endurance"),
@@ -81,7 +93,13 @@ async fn endurance_run(folder : String, verify : Bool) -> Int32 {
     "interval",
     86400000,
   )
-  guard !simulated || host == "127.0.0.1" || host == "::1" else {
+  let ep = if fields["host"] is Object(_) {
+    @scpi.Endpoint::parse(fields["host"].stringify()[:])
+  } else {
+    let host = job_text(fields, "host", "endurance")
+    @scpi.Endpoint::tcp(host, port)
+  }
+  guard !simulated || ep.simulated() else {
     raise UsageError("invalid virtual endpoint")
   }
   let mut previous = sha256(config[:])
@@ -123,7 +141,7 @@ async fn endurance_run(folder : String, verify : Bool) -> Int32 {
         if !simulated && start + index > 0 {
           @aio.sleep(interval)
         }
-        let trace = @runner.capture(plan, host, port~, timeout_ms=1000)
+        let trace = @runner.acquire(plan, ep, timeout_ms=1000).0
         let raw = trace.to_json()
         bytes += json_bytes(raw).length()
         guard bytes < 16776000 else {

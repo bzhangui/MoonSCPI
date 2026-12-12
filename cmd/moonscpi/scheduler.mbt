@@ -23,7 +23,7 @@ async fn schedule_station(
     let bindings = run.plan.points[0].plan.bind(
       @utf8.decode(run.layout[:], ignore_bom=true)[:],
     )
-    guard bindings.iter().all(b => b.host == "127.0.0.1" || b.host == "::1") else {
+    guard bindings.iter().all(b => b.endpoint.simulated()) else {
       raise UsageError("automatic fixture change requires loopback simulators")
     }
   } else if confirmation is Some((board, condition)) &&

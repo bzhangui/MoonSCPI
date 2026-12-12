@@ -141,7 +141,7 @@ async fn bench_capture_locked(
   @fs.mkdir(directory[:], allow_exist=true, permission=0o700)
   // Sort endpoint keys, so two overlapping work orders take locks in the same order.
   let paths = bindings.map(board => {
-    let key = board.host.to_lower() + "\n" + board.port.to_string()
+    let key = board.endpoint.key()
     sha256(@utf8.encode(key[:])[:])
   })
   paths.sort()

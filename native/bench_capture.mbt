@@ -45,7 +45,7 @@ pub async fn capture_bench(
   let seen = Map([])
   for index, binding in bindings {
     validate_endpoint(binding.host, binding.port, timeout_ms)
-    let endpoint = (binding.host.to_lower(), binding.port)
+    let endpoint = binding.endpoint.key()
     guard binding.id == plan.roles[index].name && !seen.contains(endpoint) else {
       raise @scpi.PlanError("bench bindings must be distinct and in role order")
     }
@@ -73,6 +73,7 @@ pub async fn capture_bench(
         Some(preflight),
         origin,
         validate_role=role.name,
+        endpoint=binding.endpoint,
       )
       { role: role.name, trace, window, }
     })
