@@ -44,6 +44,16 @@ pub struct Board {
   port : Int32
 }
 
+type ConfigurationCheck
+
+pub struct ConfigurationReading {
+  name : String
+  query : String
+  value : @json.Json
+  failure : String?
+}
+pub fn ConfigurationReading::require_match(Self) -> Unit raise ScpiError
+
 pub struct Decoder {
   // private fields
 }
@@ -86,10 +96,13 @@ pub struct Plan {
   // private fields
 }
 pub fn Plan::compare_readings(Self, Self, ArrayView[Reading], ArrayView[Reading], Tolerances) -> ReadingsDiff
+pub fn Plan::configuration_at(Self, Int32, Response) -> ConfigurationReading?
 pub fn Plan::describe_requests(Self) -> @json.Json
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::requests(Self) -> Array[Request]
+pub fn Plan::scheduled_requests(Self) -> Array[(Request, Int32?)]
+pub fn Plan::session_timeout_ms(Self) -> Int32?
 pub fn Plan::verify_identification(Self, Response) -> String raise ScpiError
 
 type PlannedStep
@@ -120,7 +133,10 @@ pub struct Report {
   identity : String?
   readings : Array[Reading]
   failure : String?
+  // private fields
 }
+pub fn Report::configuration_issue(Self, Self) -> (String, Array[String])?
+pub fn Report::configuration_json(Self) -> @json.Json?
 pub fn Report::status(Self) -> Int32
 pub fn Report::to_csv(Self) -> String
 pub fn Report::to_json(Self) -> @json.Json

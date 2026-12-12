@@ -17,6 +17,8 @@ pub struct Report {
   identity : String?
   readings : Array[Reading]
   failure : String?
+  priv configuration : Array[ConfigurationReading]
+  priv configuration_count : Int32
 }
 
 ///|
@@ -181,7 +183,7 @@ fn Plan::read_steps(
   exchanges : Array[Exchange],
   readings : Array[Reading],
 ) -> Unit raise ScpiError {
-  let mut index = 1
+  let mut index = 1 + self.configuration_checks.length()
   for item in self.steps {
     match item.step {
       Scalar(name~, samples~, unit~, limits~, ..) if item.buffered => {
@@ -236,19 +238,34 @@ fn Plan::read_steps(
 pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
   self.verify_trace(trace)
   let readings = []
+  let configuration = []
   let mut identity = None
   let failure = try {
     if trace.exchanges.get(0) is Some(first) {
       identity = Some(
         self.verify_identification(decode(first.request.mode, first.bytes[:])),
       )
+      for index in 1..<=self.configuration_checks.length() {
+        guard trace.exchanges.get(index) is Some(entry) else { break }
+        let response = decode(entry.request.mode, entry.bytes[:])
+        let reading = self.configuration_at(index, response).unwrap()
+        configuration.push(reading)
+        reading.require_match()
+      }
       self.read_steps(trace.exchanges, readings)
     }
     trace.failure
   } catch {
     error => Some(error.message())
   }
-  { plan: self.name, identity, readings, failure, }
+  {
+    plan: self.name,
+    identity,
+    readings,
+    failure,
+    configuration,
+    configuration_count: self.configuration_checks.length(),
+  }
 }
 
 ///|
@@ -265,15 +282,17 @@ pub fn Report::to_json(self : Report) -> Json {
       ]),
     )
   })
-  Json::object(
-    Map([
-      ("plan", Json(self.plan)),
-      ("identity", self.identity.map(s => Json(s)).unwrap_or(Json::null())),
-      ("status", Json(self.status())),
-      ("failure", self.failure.map(s => Json(s)).unwrap_or(Json::null())),
-      ("readings", Json::array(rows)),
-    ]),
-  )
+  let fields = Map([
+    ("plan", Json(self.plan)),
+    ("identity", self.identity.map(s => Json(s)).unwrap_or(Json::null())),
+    ("status", Json(self.status())),
+    ("failure", self.failure.map(s => Json(s)).unwrap_or(Json::null())),
+    ("readings", Json::array(rows)),
+  ])
+  if self.configuration_json() is Some(configuration) {
+    fields["configuration"] = configuration
+  }
+  Json::object(fields)
 }
 
 ///|

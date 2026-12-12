@@ -46,6 +46,7 @@ pub(all) enum Step {
 struct PlannedStep {
   step : Step
   buffered : Bool
+  timeout_ms : Int32?
 }
 
 ///|
@@ -55,6 +56,8 @@ pub struct Plan {
   priv expected_idn : String?
   priv profile : Profile?
   priv steps : Array[PlannedStep]
+  priv configuration_checks : Array[ConfigurationCheck]
+  priv session_timeout_ms : Int32?
 }
 
 ///|
@@ -196,7 +199,7 @@ fn read_step(
     raise PlanError(path + ".min exceeds .max")
   }
   let limits = { lower, upper, }
-  let common = ["kind", "name", "query", "unit", "min", "max"]
+  let common = ["kind", "name", "query", "unit", "min", "max", "timeout_ms"]
   if profile is Some(_) && kind != "scalar" {
     raise PlanError(path + ": the keysight-e36300 profile accepts scalar steps")
   }
@@ -255,7 +258,11 @@ fn read_step(
     }
     _ => raise PlanError(path + ".kind must be scalar, scalar-list or waveform")
   }
-  { step, buffered: kind == "scalar-list", }
+  {
+    step,
+    buffered: kind == "scalar-list",
+    timeout_ms: optional_timeout(fields, "timeout_ms", path, 60000),
+  }
 }
 
 ///|
@@ -267,7 +274,10 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
   let fields = object(root, "plan")
   known(
     fields,
-    ["name", "expected_idn_prefix", "expected_idn", "profile", "steps"],
+    [
+      "name", "expected_idn_prefix", "expected_idn", "profile", "steps", "configuration_checks",
+      "session_timeout_ms",
+    ],
     "plan",
   )
   let name = required_text(fields, "name", "plan")
@@ -305,26 +315,58 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
     names[label] = true
     steps.push(step)
   }
-  let plan = { name, expected_idn_prefix, expected_idn, profile, steps, }
-  guard plan.requests().length() <= 256 else {
+  let configuration_checks = read_configuration(
+    fields.get("configuration_checks"),
+  )
+  let session_timeout_ms = optional_timeout(
+    fields, "session_timeout_ms", "plan", 3600000,
+  )
+  let plan = {
+    name,
+    expected_idn_prefix,
+    expected_idn,
+    profile,
+    steps,
+    configuration_checks,
+    session_timeout_ms,
+  }
+  let requests = plan.requests()
+  guard requests.length() <= 256 else {
     raise PlanError("plan exceeds 256 queries")
+  }
+  for check in configuration_checks {
+    let query = check.query.to_upper().trim_start(chars=":")
+    guard query != "*IDN?" &&
+      !requests[1 + configuration_checks.length():]
+      .iter()
+      .any(request => request.query.to_upper().trim_start(chars=":") == query) else {
+      raise PlanError(
+        "configuration " + check.name + " must use a separate readback query",
+      )
+    }
   }
   plan
 }
 
 ///|
-pub fn Plan::requests(self : Plan) -> Array[Request] {
-  let result = [{ query: "*IDN?", mode: Text, }]
+/// The request and optional query deadline in send order, including configuration.
+pub fn Plan::scheduled_requests(self : Plan) -> Array[(Request, Int32?)] {
+  let result = [({ query: "*IDN?", mode: Text, }, None)]
+  for check in self.configuration_checks {
+    result.push(({ query: check.query, mode: Text, }, check.timeout_ms))
+  }
   for item in self.steps {
+    let timeout = item.timeout_ms
     match item.step {
-      Scalar(query~, ..) if item.buffered => result.push({ query, mode: Text, })
+      Scalar(query~, ..) if item.buffered =>
+        result.push(({ query, mode: Text, }, timeout))
       Scalar(query~, samples~, ..) =>
         for _ in 0..<samples {
-          result.push({ query, mode: Text, })
+          result.push(({ query, mode: Text, }, timeout))
         }
       Waveform(preamble~, query~, terminator~, ..) => {
-        result.push({ query: preamble, mode: Text, })
-        result.push({ query, mode: Block(terminator), })
+        result.push(({ query: preamble, mode: Text, }, timeout))
+        result.push(({ query, mode: Block(terminator), }, timeout))
       }
     }
   }
@@ -332,41 +374,59 @@ pub fn Plan::requests(self : Plan) -> Array[Request] {
 }
 
 ///|
+pub fn Plan::requests(self : Plan) -> Array[Request] {
+  self.scheduled_requests().map(entry => entry.0)
+}
+
+///|
+pub fn Plan::session_timeout_ms(self : Plan) -> Int32? {
+  self.session_timeout_ms
+}
+
+///|
 /// Describe the actual wire requests without connecting to an instrument.
 pub fn Plan::describe_requests(self : Plan) -> Json {
   let requests = self
-    .requests()
-    .mapi((index, request) => {
-      Json::object(
-        Map([
-          ("query_number", Json(index + 1)),
-          ("query", Json(request.query)),
-          ("mode", Json(request.mode.name())),
-        ]),
-      )
+    .scheduled_requests()
+    .mapi((index, entry) => {
+      let (request, timeout) = entry
+      let fields = Map([
+        ("query_number", Json(index + 1)),
+        ("query", Json(request.query)),
+        ("mode", Json(request.mode.name())),
+      ])
+      if timeout is Some(value) {
+        fields["timeout_ms"] = Json(value)
+      }
+      Json::object(fields)
     })
   let profile = match self.profile {
     Some(KeysightE36300) => Json("keysight-e36300")
     None => Json::null()
   }
-  Json::object(
-    Map([
-      ("format", Json("moonscpi-plan-requests-v1")),
-      ("plan", Json(self.name)),
-      ("profile", profile),
-      (
-        "expected_idn",
-        self.expected_idn.map(value => Json(value)).unwrap_or(Json::null()),
-      ),
-      (
-        "expected_idn_prefix",
-        self.expected_idn_prefix
-        .map(value => Json(value))
-        .unwrap_or(Json::null()),
-      ),
-      ("requests", Json::array(requests)),
-    ]),
-  )
+  let fields = Map([
+    ("format", Json("moonscpi-plan-requests-v1")),
+    ("plan", Json(self.name)),
+    ("profile", profile),
+    (
+      "expected_idn",
+      self.expected_idn.map(value => Json(value)).unwrap_or(Json::null()),
+    ),
+    (
+      "expected_idn_prefix",
+      self.expected_idn_prefix.map(value => Json(value)).unwrap_or(Json::null()),
+    ),
+    ("requests", Json::array(requests)),
+  ])
+  if !self.configuration_checks.is_empty() {
+    fields["configuration_checks"] = Json::array(
+      self.configuration_checks.map(ConfigurationCheck::describe),
+    )
+  }
+  if self.session_timeout_ms is Some(value) {
+    fields["session_timeout_ms"] = Json(value)
+  }
+  Json::object(fields)
 }
 
 ///|

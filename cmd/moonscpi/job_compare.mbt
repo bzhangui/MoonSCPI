@@ -52,8 +52,6 @@ fn compare_job_scope(
   } else if before.group.approval.sha256 != after.group.approval.sha256 ||
     before.group.approval.selector != after.group.approval.selector {
     Some("approved_baseline_changed")
-  } else if old.status == 1 || new.status == 1 {
-    Some("measurement_error")
   } else {
     None
   }
@@ -67,6 +65,7 @@ fn job_diff_row(
   after : JobRow?,
   reason : String?,
   diff : @scpi.ReadingsDiff?,
+  configuration_fields~ : Array[String] = [],
 ) -> (Int32, Json) {
   let status = match diff {
     Some(diff) if diff.incomparable > 0 => 1
@@ -76,23 +75,21 @@ fn job_diff_row(
     Some(_) => 0
     None => 1
   }
-  (
-    status,
-    Json::object(
-      Map([
-        ("group", Json(group)),
-        ("board", Json(id)),
-        ("status", Json(status)),
-        ("before", before.map(JobRow::json).unwrap_or(Json::null())),
-        ("after", after.map(JobRow::json).unwrap_or(Json::null())),
-        ("reason", reason.map(value => Json(value)).unwrap_or(Json::null())),
-        (
-          "readings",
-          diff.map(@scpi.ReadingsDiff::to_json).unwrap_or(Json::null()),
-        ),
-      ]),
-    ),
-  )
+  let fields = Map([
+    ("group", Json(group)),
+    ("board", Json(id)),
+    ("status", Json(status)),
+    ("before", before.map(JobRow::json).unwrap_or(Json::null())),
+    ("after", after.map(JobRow::json).unwrap_or(Json::null())),
+    ("reason", reason.map(value => Json(value)).unwrap_or(Json::null())),
+    ("readings", diff.map(@scpi.ReadingsDiff::to_json).unwrap_or(Json::null())),
+  ])
+  if !configuration_fields.is_empty() {
+    fields["configuration_fields"] = Json::array(
+      configuration_fields.map(name => Json(name)),
+    )
+  }
+  (status, Json::object(fields))
 }
 
 ///|
@@ -121,6 +118,43 @@ async fn compare_job_group(
       new_board is Some(new_board) {
       let old_report = previous.plan.evaluate(previous.read_trace(old_board))
       let new_report = current.plan.evaluate(current.read_trace(new_board))
+      if old_report.configuration_issue(new_report) is Some((reason, names)) {
+        rows.push(
+          job_diff_row(
+            left.group.id,
+            id,
+            old,
+            new,
+            Some(reason),
+            None,
+            configuration_fields=names,
+          ),
+        )
+        continue
+      }
+      if old is Some(old_row) &&
+        new is Some(new_row) &&
+        (old_row.status == 1 || new_row.status == 1) {
+        let (reason, fields) = if old_row.outcome == "configuration_changed" {
+          (old_row.outcome, old_row.configuration_fields)
+        } else if new_row.outcome == "configuration_changed" {
+          (new_row.outcome, new_row.configuration_fields)
+        } else {
+          ("measurement_error", [])
+        }
+        rows.push(
+          job_diff_row(
+            left.group.id,
+            id,
+            old,
+            new,
+            Some(reason),
+            None,
+            configuration_fields=fields,
+          ),
+        )
+        continue
+      }
       let diff = previous.plan.compare_readings(
         current.plan,
         old_report.readings[:],

@@ -3,6 +3,7 @@ struct JobComparison {
   status : Int32
   file : String
   reason : String?
+  configuration_fields : Array[String]
 }
 
 ///|
@@ -16,6 +17,7 @@ struct JobRow {
   trace : String
   comparison : String
   trace_sha256 : String
+  configuration_fields : Array[String]
 }
 
 ///|
@@ -59,8 +61,19 @@ fn assess_job_board(
       GatePolicyError(message) => return (1, "identity_mismatch", Some(message))
     }
   }
-  if trace.failure is Some(message) && message.contains("TimeoutError") {
-    return (1, "timeout", Some(message))
+  if comparison.reason
+    is Some("configuration_changed" | "configuration_mismatch" as reason) {
+    let details = reason + ": " + comparison.configuration_fields.join(", ")
+    return (1, reason, Some(trace.failure.unwrap_or(details)))
+  }
+  if trace.failure is Some(message) {
+    if message.contains("TimeoutError") {
+      return (1, "timeout", Some(message))
+    }
+    if message.contains("connection closed after ") &&
+      message.contains("[stage=read, received_bytes=") {
+      return (1, "disconnected", Some(message))
+    }
   }
   match comparison.status {
     0 => (0, "passed", None)
@@ -104,6 +117,16 @@ async fn derive_job_report(
           Some(String(reason)) => Some(reason)
           _ => None
         },
+        configuration_fields: match fields.get("configuration_fields") {
+          Some(Array(names)) =>
+            names.map(name => {
+              guard name is String(text) else {
+                raise UsageError("invalid configuration field")
+              }
+              text
+            })
+          _ => []
+        },
       }
     }) catch {
       error =>
@@ -146,6 +169,7 @@ async fn derive_job_report(
         trace: trace_path,
         comparison: comparison.file,
         trace_sha256: sha256(evidence.files[trace_path][:]),
+        configuration_fields: comparison.configuration_fields,
       })
     }
     groups.push({
@@ -199,22 +223,26 @@ fn JobReport::status(self : JobReport) -> Int32 {
 
 ///|
 fn JobRow::json(self : JobRow) -> Json {
-  Json::object(
-    Map([
-      ("board", Json(self.board)),
-      ("serial", Json(self.dut.serial)),
-      ("dut_firmware", Json(self.dut.firmware)),
-      ("outcome", Json(self.outcome)),
-      ("status", Json(self.status)),
-      (
-        "instrument_idn",
-        self.identity.map(value => Json(value)).unwrap_or(Json::null()),
-      ),
-      ("reason", self.reason.map(value => Json(value)).unwrap_or(Json::null())),
-      ("trace", Json(self.trace)),
-      ("comparison", Json(self.comparison)),
-    ]),
-  )
+  let fields = Map([
+    ("board", Json(self.board)),
+    ("serial", Json(self.dut.serial)),
+    ("dut_firmware", Json(self.dut.firmware)),
+    ("outcome", Json(self.outcome)),
+    ("status", Json(self.status)),
+    (
+      "instrument_idn",
+      self.identity.map(value => Json(value)).unwrap_or(Json::null()),
+    ),
+    ("reason", self.reason.map(value => Json(value)).unwrap_or(Json::null())),
+    ("trace", Json(self.trace)),
+    ("comparison", Json(self.comparison)),
+  ])
+  if !self.configuration_fields.is_empty() {
+    fields["configuration_fields"] = Json::array(
+      self.configuration_fields.map(name => Json(name)),
+    )
+  }
+  Json::object(fields)
 }
 
 ///|

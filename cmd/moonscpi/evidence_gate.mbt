@@ -44,7 +44,21 @@ fn board_comparison_case(
         }
       _ => ""
     }
-    Some(TestError("incomparable", reason, location + failure))
+    let configuration = match fields.get("configuration_fields") {
+      Some(Array(names)) =>
+        "\nconfiguration fields: " +
+        names
+        .map(value => {
+          if value is String(name) {
+            name
+          } else {
+            value.stringify()
+          }
+        })
+        .join(", ")
+      _ => ""
+    }
+    Some(TestError("incomparable", reason, location + configuration + failure))
   } else if fields.get("baseline") is Some(Object(baseline)) &&
     baseline.get("status") is Some(Number(status, repr=_)) &&
     status != 0.0 {

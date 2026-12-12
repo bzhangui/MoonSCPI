@@ -1,11 +1,27 @@
 ///|
+priv struct CaptureProgress {
+  mut context : String
+  mut stage : String
+  mut received : Int32
+}
+
+///|
+priv suberror SessionDeadline
+
+///|
 async fn exchange(
   socket : @socket.Tcp,
   request : @scpi.Request,
+  progress : CaptureProgress,
 ) -> (@scpi.Response, Bytes) {
   let decoder = @scpi.Decoder::new(request.mode)
+  progress.stage = "write"
   socket.write(@utf8.encode((request.query + "\n")[:]))
-  while socket.read_some(max_len=4096) is Some(chunk) {
+  while true {
+    progress.stage = "read"
+    guard socket.read_some(max_len=4096) is Some(chunk) else { break }
+    progress.received += chunk.length()
+    progress.stage = "decode"
     if decoder.feed(chunk[:]) is Some(response) {
       return (response, decoder.wire())
     }
@@ -45,7 +61,11 @@ pub async fn identify(
   })
   defer socket.close()
   let (response, _) = @aio.with_timeout(timeout_ms, () => {
-    exchange(socket, { query: "*IDN?", mode: Text, })
+    exchange(socket, { query: "*IDN?", mode: Text, }, {
+      context: "query 1 *IDN?",
+      stage: "write",
+      received: 0,
+    })
   })
   guard response is Line(identity) else {
     raise @scpi.MeasurementError("expected a text *IDN? response")
@@ -55,7 +75,7 @@ pub async fn identify(
 
 ///|
 /// Record complete request/response pairs in order, retaining earlier pairs on failure.
-/// Applies a separate deadline to the connection and to each query.
+/// Applies connection and query deadlines plus the plan's optional session deadline.
 pub async fn capture(
   plan : @scpi.Plan,
   host : String,
@@ -75,36 +95,80 @@ pub async fn capture_checked(
   timeout_ms~ : Int32,
 ) -> @scpi.Trace {
   let exchanges : Array[@scpi.Exchange] = []
-  let mut context = "connect"
-  let failure = try {
-    validate_endpoint(host, port, timeout_ms)
+  let progress : CaptureProgress = {
+    context: "connect",
+    stage: "connect",
+    received: 0,
+  }
+  let collect : async () -> Unit = () => {
     let socket = @aio.with_timeout(timeout_ms, () => {
       @socket.Tcp::connect_to_host(host[:], port~)
     })
     defer socket.close()
     let mut remaining = @scpi.MAX_CAPTURE_BYTES
-    for index, request in plan.requests() {
-      context = "query " + (index + 1).to_string() + " " + request.query
-      let (response, bytes) = @aio.with_timeout(timeout_ms, () => {
-        exchange(socket, request)
-      })
+    for index, entry in plan.scheduled_requests() {
+      let (request, query_timeout) = entry
+      progress.context = "query " +
+        (index + 1).to_string() +
+        " " +
+        request.query
+      progress.stage = "write"
+      progress.received = 0
+      let (response, bytes) = @aio.with_timeout(
+        query_timeout.unwrap_or(timeout_ms),
+        () => exchange(socket, request, progress),
+      )
       remaining -= bytes.length()
       guard remaining >= 0 else {
         raise @scpi.FrameError("capture exceeds byte limit")
       }
       exchanges.push({ request, bytes, })
+      progress.stage = "validate"
       if index == 0 {
         validate_idn(plan.verify_identification(response))
+      } else if plan.configuration_at(index, response) is Some(observation) {
+        observation.require_match()
       }
+    }
+  }
+  let failure = try {
+    validate_endpoint(host, port, timeout_ms)
+    if plan.session_timeout_ms() is Some(ms) {
+      @aio.with_timeout(ms, collect, error=SessionDeadline)
+    } else {
+      collect()
     }
     None
   } catch {
     error if @aio.is_being_cancelled() => raise error
-    @scpi.PlanError(message)
-    | @scpi.FrameError(message)
-    | @scpi.TraceError(message)
-    | @scpi.MeasurementError(message) => Some(context + ": " + message)
-    error => Some(context + ": " + error.to_string())
+    error => {
+      let message = match error {
+        SessionDeadline => "TimeoutError (session deadline)"
+        @aio.TimeoutError =>
+          "TimeoutError (" +
+          (if progress.stage == "connect" {
+            "connection deadline"
+          } else {
+            "query deadline"
+          }) +
+          ")"
+        @scpi.PlanError(message)
+        | @scpi.FrameError(message)
+        | @scpi.TraceError(message)
+        | @scpi.MeasurementError(message) => message
+        error => error.to_string()
+      }
+      Some(
+        progress.context +
+        ": " +
+        message +
+        " [stage=" +
+        progress.stage +
+        ", received_bytes=" +
+        progress.received.to_string() +
+        "]",
+      )
+    }
   }
   { exchanges, failure, }
 }

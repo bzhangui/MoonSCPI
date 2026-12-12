@@ -42,21 +42,23 @@ async fn BatchArchive::board_report(
 ///|
 fn compare_source(board : @scpi.Board?, report : @scpi.Report?) -> Json {
   if board is Some(board) && report is Some(report) {
-    Json::object(
-      Map([
-        ("id", Json(board.id)),
-        ("trace", Json("board-" + board.id + "/trace.json")),
-        (
-          "identity",
-          report.identity.map(value => Json(value)).unwrap_or(Json::null()),
-        ),
-        ("status", Json(report.status())),
-        (
-          "failure",
-          report.failure.map(value => Json(value)).unwrap_or(Json::null()),
-        ),
-      ]),
-    )
+    let fields = Map([
+      ("id", Json(board.id)),
+      ("trace", Json("board-" + board.id + "/trace.json")),
+      (
+        "identity",
+        report.identity.map(value => Json(value)).unwrap_or(Json::null()),
+      ),
+      ("status", Json(report.status())),
+      (
+        "failure",
+        report.failure.map(value => Json(value)).unwrap_or(Json::null()),
+      ),
+    ])
+    if report.configuration_json() is Some(configuration) {
+      fields["configuration"] = configuration
+    }
+    Json::object(fields)
   } else {
     Json::null()
   }
@@ -74,45 +76,62 @@ async fn BatchDiff::compare_board(
   let current = self.current.board_report(after)
   let baseline_rows = baseline.map(report => report.readings[:]).unwrap_or([])
   let current_rows = current.map(report => report.readings[:]).unwrap_or([])
-  let diff = self.baseline.plan.compare_readings(
-    self.current.plan,
-    baseline_rows,
-    current_rows,
-    self.tolerances,
-  )
+  let configuration = match (baseline, current) {
+    (Some(baseline), Some(current)) => baseline.configuration_issue(current)
+    _ => None
+  }
+  let diff = if configuration is None {
+    Some(
+      self.baseline.plan.compare_readings(
+        self.current.plan,
+        baseline_rows,
+        current_rows,
+        self.tolerances,
+      ),
+    )
+  } else {
+    None
+  }
   let baseline_status = baseline.map(report => report.status())
   let current_status = current.map(report => report.status())
   let reason = if baseline is None {
     Some("missing_baseline_board")
   } else if current is None {
     Some("missing_current_board")
+  } else if configuration is Some((reason, _)) {
+    Some(reason)
   } else if baseline_status == Some(1) || current_status == Some(1) {
     Some("measurement_error")
-  } else if diff.incomparable > 0 {
+  } else if diff is Some(readings) && readings.incomparable > 0 {
     Some("incomparable_readings")
   } else {
     None
   }
   let status = if reason is Some(_) {
     1
-  } else if diff.beyond_tolerance > 0 ||
-    diff.verdict_changes > 0 ||
-    baseline_status != current_status {
+  } else if diff is Some(readings) &&
+    (
+      readings.beyond_tolerance > 0 ||
+      readings.verdict_changes > 0 ||
+      baseline_status != current_status
+    ) {
     2
   } else {
     0
   }
   let report_name = "board-" + id + ".json"
-  let report = Json::object(
-    Map([
-      ("id", Json(id)),
-      ("status", Json(status)),
-      ("reason", reason.map(value => Json(value)).unwrap_or(Json::null())),
-      ("baseline", compare_source(before, baseline)),
-      ("current", compare_source(after, current)),
-      ("readings", diff.to_json()),
-    ]),
-  )
+  let fields = Map([
+    ("id", Json(id)),
+    ("status", Json(status)),
+    ("reason", reason.map(value => Json(value)).unwrap_or(Json::null())),
+    ("baseline", compare_source(before, baseline)),
+    ("current", compare_source(after, current)),
+    ("readings", diff.map(@scpi.ReadingsDiff::to_json).unwrap_or(Json::null())),
+  ])
+  if configuration is Some((_, names)) {
+    fields["configuration_fields"] = Json::array(names.map(name => Json(name)))
+  }
+  let report = Json::object(fields)
   emit(report_name, report)
   (
     status,
