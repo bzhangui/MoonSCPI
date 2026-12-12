@@ -1,0 +1,19 @@
+{
+  "transport": "mock",
+  "trace": {
+    "format": "moonscpi-trace-v1",
+    "failure": null,
+    "exchanges": [
+      {
+        "query": "*IDN?",
+        "mode": "text",
+        "wire_hex": "4b454954484c455920494e535452554d454e545320494e432e2c4d4f44454c20323030302c53494d302c312e300a"
+      },
+      {
+        "query": "FETC?",
+        "mode": "text",
+        "wire_hex": "342e39382c342e39392c352e30300a"
+      }
+    ]
+  }
+}

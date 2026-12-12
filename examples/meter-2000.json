@@ -1,0 +1,14 @@
+{
+  "name": "Buffered DC voltage",
+  "profile": "keithley-2000",
+  "expected_idn": "KEITHLEY INSTRUMENTS INC.,MODEL 2000,SIM0,1.0",
+  "steps": [
+    {
+      "kind": "scalar-list",
+      "name": "voltage",
+      "query": "FETC?",
+      "samples": 3,
+      "unit": "V"
+    }
+  ]
+}

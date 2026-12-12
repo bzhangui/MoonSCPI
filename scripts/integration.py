@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from quality_checks import check_quality
+from transport_checks import check_transport
 from matrix_checks import check_matrix_work_order
 from team_checks import check_team_workflow, instrument
 
@@ -1523,6 +1524,8 @@ def main():
         check_configuration_work_order(binary, args.artifacts, root, version)
         check_multi_bench(binary, args.artifacts, root, version)
         check_matrix_work_order(binary, args.artifacts, root, call, fixture)
+        check_transport(binary, root / "transport", call)
+        shutil.copytree(root / "transport", args.artifacts / "transport", dirs_exist_ok=True)
         check_quality(binary, root / "quality", call)
         shutil.copytree(root / "quality", args.artifacts / "quality", dirs_exist_ok=True)
     print(f"Replay evidence: {args.artifacts.resolve()}")

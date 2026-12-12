@@ -194,6 +194,19 @@ test "quality history across the package boundary" {
   assert_true(quality.intermittent && quality.recovered)
   assert_eq(quality.transitions, 3)
 }
+
+///|
+test "serial endpoint and profile in external consumer" {
+  let serial_text =
+    #|{"transport":"serial","device":"COM12","baud_rate":115200}
+  let ep = @scpi.Endpoint::parse(serial_text)
+  assert_eq(ep.key(), "serial:COM12")
+  let load_text =
+    #|{"name":"load","profile":"bk-8600","expected_idn":"B&K Precision,8601,123,1","steps":[{"kind":"scalar","name":"p","query":"MEAS:POW?"}]}
+  let plan = @scpi.Plan::parse(load_text)
+  plan.check_endpoint(ep)
+  assert_true(plan.retry_safe())
+}
 """)
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -205,7 +218,7 @@ test "quality history across the package boundary" {
                           if path.is_file())
         subprocess.run([sys.executable, str(integration),
                         "--binary", str(executable), "--artifacts", str(artifacts)],
-                       cwd=consumer, env=env, check=True, timeout=240)
+                       cwd=consumer, env=env, check=True, timeout=480)
         if args.evidence:
             summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
             buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
@@ -214,7 +227,11 @@ test "quality history across the package boundary" {
             quality = json.loads((artifacts / "quality" / "summary.json").read_bytes())
             matrix_summary = json.loads((artifacts / "matrix-work-order" / "summary.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
+            mixed = json.loads((artifacts / "transport" / "summary.json").read_bytes())
             delivery.update(
+                mixed_rounds=mixed["normal"], mixed_cycles=sum(item["cycles"] for item in mixed["cycles"]),
+                mixed_faults=len(mixed["faults"]), mixed_serial=mixed["serial"],
+                mixed_transports=mixed["transports"], mixed_exchanges=mixed["exchanges"],
                 tool_version=version,
                 compiler=subprocess.check_output([moonc, "-v"], env=env, text=True, timeout=15).strip(),
                 consumer_targets=["wasm", "wasm-gc", "js", "native"],
@@ -244,7 +261,9 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
-        "native/moon.pkg",
+        "native/moon.pkg", "native/wire.mbt", "native/serial.c", "endpoint.mbt",
+        "scripts/visa_bridge.py", "scripts/transport_checks.py", "docs/transports.md",
+        "examples/serial.json", "examples/meter-2000.json", "examples/mock-meter.json",
         "native/capture.mbt", "cmd/moonscpi/moon.pkg", "cmd/moonscpi/main.mbt",
         "cmd/moonscpi/archive.mbt", "examples/scope.json", "examples/dmm.json",
         "examples/power.json", "examples/keysight-e36300.json", "examples/trace-v1-power.json",

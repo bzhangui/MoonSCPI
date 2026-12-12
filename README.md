@@ -1,6 +1,6 @@
 # MoonSCPI
 
-MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP 采集可归档计划、原始响应与 JSON／CSV 报告。CI 门禁可按板卡型号、硬件修订和仪器固件匹配已批准基线。混合工单可跨台架采集，保留可离线复验的原始证据与 HTML 报告。
+MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP、串口与 VISA 桥接采集可归档计划、原始响应与 JSON／CSV 报告。CI 门禁可按板卡型号、硬件修订和仪器固件匹配已批准基线。混合工单可跨台架采集，保留可离线复验的原始证据与 HTML 报告。
 
 ## 构建和复现
 
@@ -13,7 +13,7 @@ moon build --release --target native cmd/moonscpi
 python scripts/integration.py
 ```
 
-联调脚本启动本机 TCP 模拟仪器。运行成功后，`_build/demo` 包含四个仪器场景的证据、基线门禁的 JUnit 示例和 `work-order/` 下的混合工单报告。
+联调脚本启动本机模拟仪器、虚拟串口和 VISA 模拟桥。运行成功后，`_build/demo` 包含四个仪器场景的证据、基线门禁的 JUnit 示例和 `work-order/` 下的混合工单报告。
 
 | 示例计划 | 运行结果 |
 | --- | --- |
@@ -25,7 +25,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.15.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.16.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -149,6 +149,18 @@ v0.15.0 提供多工位并行调度、稳定窗口、失败点复测、首次通
 
 运行上面的集成测试后，打开 `_build/demo/quality/trend/report.html` 查看三批对比。测试使用两套本机 TCP 台架，每套包含电源、万用表、示波器与电子负载。六块仿真板、三档工况、每档五轮共 90 个采集点。另有 1,000 次独立 TCP 采集，按虚拟时间覆盖一天。[调度、报告与可靠性指南](docs/quality.md)
 
+## 多品牌与混合通信
+
+v0.16.0 在台架和批次工单中支持每个角色独立选择 TCP、串口或 VISA 桥。四个品牌的 10 款型号按查询子集适配。下面的离线示例无需接线，预期得到 4.98、4.99、5.00 V。
+
+~~~sh
+moonscpi instrument-list
+moonscpi instrument-check examples/meter-2000.json examples/serial.json
+moonscpi instrument-run examples/meter-2000.json examples/mock-meter.json
+~~~
+
+[接入与复验指南](docs/transports.md)列出型号、支持的查询、串口参数、桥接服务、复测限制和自定义模板。`python scripts/integration.py` 将混合验收结果写入 `_build/demo/transport/summary.json`，包括三套台架、九块板、135 轮采集和三种通信方式各 1,000 次循环。所有结果来自仿真。
+
 ## 测试与实现范围
 
 ```sh
@@ -163,6 +175,6 @@ python scripts/cli_bundle.py
 
 默认的安装测试将源码打包，再从新建的缓存和消费者项目复验库与 CLI。CI 使用 `--evidence _build/source-delivery.json`，逐文件比对源码包和 Git 提交并记录校验值。当前源码版本发布后，可以用 `python scripts/package_smoke.py --registry --evidence _build/registry-delivery.json` 从 Mooncakes 按版本复验。
 
-根包实现协议成帧、计划与批次清单校验、型号模板、回放、读数对比和报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 实现 TCP，`cmd/moonscpi/` 提供命令行、批量执行、离线报告与证据包。当前仪器证据来自本机 TCP 仿真。支持范围为原始 SCPI TCP、常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
+根包实现协议成帧、计划与批次清单校验、型号模板、回放、读数对比和报告，覆盖 Wasm、Wasm GC、JavaScript 和 Native。`native/` 以 MoonBit 管理 TCP、串口、VISA 桥和离线会话，C 仅负责系统串口字节 I/O。`cmd/moonscpi/` 提供命令行、批量执行、离线报告与证据包。Windows 使用命名管道模拟串口字节流，Linux 使用 PTY。尚未进行实机验证。支持范围包括常用数值响应、IEEE 488.2 定长块与文档中列出的设备模板。
 
 项目代码按 [MIT](LICENSE) 发布。协议和波形缩放为 MoonBit 独立实现，参考 [Keysight 原始 LAN 连接](https://www.keysight.com/in/en/lib/resources/user-manuals/direct-instrument-connection-using-lan-572739.html)、[IEEE 488.2 响应示例](https://helpfiles.keysight.com/csg/m9485a/programming/learning_about_gpib/getting_data_from_the_analyzer.htm) 与 [InfiniiVision 编程指南](https://www.keysight.com/us/en/assets/9023-40025/miscellaneous/4k_X-Series_prog_guide.pdf#page=1166)。原生 I/O 使用 [moonbitlang/async 0.22.10（Apache-2.0）](https://mooncakes.io/docs/moonbitlang/async)。ZIP 使用 MoonBit 标准库，SHA-256 使用 [moonbitlang/x 0.5.6（Apache-2.0）](https://mooncakes.io/docs/moonbitlang/x@0.5.6)。模拟仪器和测试数据随项目编写。
