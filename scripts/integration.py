@@ -50,7 +50,7 @@ def call(binary, *args, status=0, cwd=None):
 
 
 @contextmanager
-def fixture(sessions, *, truncate=False, delays=None, observe=None, timeout=5, allow_reset=False):
+def fixture(sessions, *, truncate=False, delays=None, observe=None, closed=None, timeout=5, allow_reset=False):
     """Check exact requests and require each connection to close."""
     failures = []
     with socket.socket() as listener:
@@ -88,6 +88,8 @@ def fixture(sessions, *, truncate=False, delays=None, observe=None, timeout=5, a
                         except ConnectionResetError:
                             if not allow_reset or exchanges[-1][1] is not None:
                                 raise
+                    if closed:
+                        closed(exchanges)
             except Exception as exc:
                 failures.append(exc)
 

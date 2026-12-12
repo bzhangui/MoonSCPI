@@ -66,6 +66,7 @@ def check_matrix_work_order(binary, artifacts, root, call, fixture):
         sessions("nominal", 100), sessions("nominal", 20),
     ]
     blocked = {role: threading.Event() for role in ROLES}
+    disconnected = {role: threading.Event() for role in ROLES}
 
     def see(role, command, reply):
         if reply is None:
@@ -94,7 +95,13 @@ def check_matrix_work_order(binary, artifacts, root, call, fixture):
             def observed(command, reply, role=role):
                 see(role, command, reply)
 
-            host, port = stack.enter_context(fixture(exchanges, observe=observed, timeout=20, allow_reset=True))
+            def closed(commands, role=role):
+                if commands[-1][1] is None:
+                    disconnected[role].set()
+
+            host, port = stack.enter_context(fixture(
+                exchanges, observe=observed, closed=closed, timeout=20, allow_reset=True,
+            ))
             targets[role] = {"host": host, "port": port}
         layout = root / "matrix-layout.json"
         layout.write_text(json.dumps({"format": "moonscpi-bench-layout-v1", "roles": targets}), encoding="utf-8")
@@ -119,6 +126,7 @@ def check_matrix_work_order(binary, artifacts, root, call, fixture):
                 proc.kill()
                 proc.communicate(timeout=5)
         assert proc.returncode != 0 and not interrupted_path.exists()
+        assert all(event.wait(5) for event in disconnected.values()), "interrupted connections did not close"
         incomplete, partial = snapshot("interrupted")
         assert partial["passed"] == 1 and partial["missing"] == 17
         # Exercise recovery from a kill during the atomic write as well.
