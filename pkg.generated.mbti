@@ -129,6 +129,38 @@ pub(all) struct Limits {
 }
 pub fn Limits::contains(Self, Double) -> Bool
 
+pub struct MatrixBoard {
+  id : String
+  revision : String
+}
+
+pub struct MatrixPlan {
+  name : String
+  rounds : Int32
+  points : Array[MatrixPoint]
+}
+pub fn MatrixPlan::find(Self, String, String, Int32) -> Int32?
+pub fn MatrixPlan::parse(StringView) -> Self raise ScpiError
+pub fn MatrixPlan::summarize(Self, Array[BenchReport?]) -> MatrixSummary raise ScpiError
+
+pub struct MatrixPoint {
+  board : MatrixBoard
+  condition : String
+  round : Int32
+  plan : BenchPlan
+  source : String
+}
+pub fn MatrixPoint::label(Self) -> String
+
+pub struct MatrixSummary {
+  status : Int32
+  passed : Int32
+  failed : Int32
+  blocked : Int32
+  missing : Int32
+  statistics : Array[@json.Json]
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Mode {
   Text
