@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.12.0"
+const VERSION = "0.13.0"
 
 ///|
 const HELP =
@@ -31,6 +31,12 @@ const HELP =
   #|moonscpi demo NEW_DIR
   #|moonscpi demo-verify DIR
   #|moonscpi demo-config NEW_DIR
+  #|moonscpi bench-check PLAN LAYOUT
+  #|moonscpi bench-run PLAN LAYOUT NEW_ZIP [--timeout-ms N]
+  #|moonscpi bench-retest PREVIOUS_ZIP LAYOUT NEW_ZIP [--timeout-ms N]
+  #|moonscpi bench-verify ZIP [--previous PREVIOUS_ZIP]
+  #|moonscpi bench-gate BASELINE CURRENT --baseline-sha256 SHA256 --junit NEW_FILE
+  #|moonscpi demo-bench NEW_DIR
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -201,6 +207,57 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["demo", output] => reviewer_demo(output)
     ["demo-verify", folder] => verify_reviewer_demo(folder)
     ["demo-config", folder] => configuration_demo(folder)
+    ["demo-bench", folder] => multi_bench_demo(folder)
+    ["bench-check", path, layout] => {
+      let plan = @scpi.BenchPlan::parse(read_text(path, 262144)[:])
+      let bindings = plan.bind(read_text(layout, 65536)[:])
+      let roles = plan.roles.mapi((index, role) => {
+        Json::object(
+          Map([
+            ("role", Json(role.name)),
+            ("host", Json(bindings[index].host)),
+            ("port", Json(bindings[index].port)),
+            ("plan", role.plan.describe_requests()),
+          ]),
+        )
+      })
+      line(
+        Json::object(
+          Map([
+            ("name", Json(plan.name)),
+            ("roles", Json::array(roles)),
+            ("max_window_ms", Json(plan.max_window_ms)),
+          ]),
+        ).stringify(),
+      )
+      0
+    }
+    ["bench-run" | "bench-retest" as action, input, layout, output, .. rest] => {
+      let options = run_options(rest, false)
+      let previous = if action == "bench-retest" {
+        Some(bench_read_proof(read_bytes(input, MAX_EVIDENCE_BYTES)))
+      } else {
+        None
+      }
+      let source = match previous {
+        Some(proof) => proof.source
+        None => read_bytes(input, 262144)
+      }
+      let evidence = run_bench_attempt(
+        source,
+        read_bytes(layout, 65536),
+        output,
+        options.timeout_ms,
+        previous,
+      )
+      line(evidence.json().stringify())
+      evidence.report.status
+    }
+    ["bench-verify", path] => bench_verify(path, None)
+    ["bench-verify", path, "--previous", previous] =>
+      bench_verify(path, Some(previous))
+    ["bench-gate", before, after, "--baseline-sha256", digest, "--junit", junit] =>
+      bench_gate(before, after, digest, junit)
     [
       "baseline-review",
       before,

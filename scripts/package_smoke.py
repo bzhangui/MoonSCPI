@@ -145,6 +145,28 @@ test "compiled consumer runs configuration checks before measurement" {
   assert_eq(rejected.status(), 1)
   assert_eq(rejected.readings.length(), 0)
 }
+
+///|
+test "consumer calculates voltage drop from two instrument roles" {
+  let source =
+    #|{"format":"moonscpi-bench-plan-v1","name":"external","max_window_ms":100,"roles":{"supply":{"name":"s","expected_idn":"LAB,PSU,1,1","steps":[{"kind":"scalar","name":"v","query":"READ?","unit":"V"}]},"meter":{"name":"m","expected_idn":"LAB,DMM,1,1","steps":[{"kind":"scalar","name":"v","query":"READ?","unit":"mV"}]}},"metrics":[{"name":"drop","kind":"voltage-drop","supply":{"role":"supply","step":"v"},"load":{"role":"meter","step":"v"},"max_mv":50,"tolerance_mv":10}]}
+  let plan = @scpi.BenchPlan::parse(source)
+  let replies = [(b"LAB,PSU,1,1\\n", b"5.0\\n"), (b"LAB,DMM,1,1\\n", b"4980\\n")]
+  let captures : Array[@scpi.BenchCapture] = plan.roles.mapi((index, role) => {
+    let requests = role.plan.requests()
+    {
+      role: role.name,
+      trace: { exchanges: [
+        { request: requests[0], bytes: replies[index].0 },
+        { request: requests[1], bytes: replies[index].1 },
+      ], failure: None },
+      window: Some({ started_ms: 10L, finished_ms: 40L }),
+    }
+  })
+  let report = plan.evaluate(captures)
+  assert_eq(report.status, 0)
+  assert_true((report.measurements[0].value_mv.unwrap() - 20.0).abs() < 0.000001)
+}
 ''', encoding="utf-8")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -161,6 +183,7 @@ test "compiled consumer runs configuration checks before measurement" {
             summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
             buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
             configured = json.loads((artifacts / "configuration-work-order" / "summary.json").read_bytes())
+            multi_bench = json.loads((artifacts / "multi-bench" / "summary.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             delivery.update(
                 tool_version=version,
@@ -169,6 +192,7 @@ test "compiled consumer runs configuration checks before measurement" {
                 simulated_cases_passed=summary["passed"],
                 buffered_readings=len(buffered["readings"]),
                 configuration_cases_passed=configured["passed"],
+                multi_bench_cases_passed=multi_bench["passed"],
             )
             args.evidence.parent.mkdir(parents=True, exist_ok=True)
             args.evidence.write_text(json.dumps(delivery, indent=2) + "\n", encoding="utf-8")
@@ -211,6 +235,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "cmd/moonscpi/review_demo.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
         "examples/dmm-buffered.json", "examples/simulator-dmm.json", "docs/buffered-readings.md",
         "configuration.mbt", "cmd/moonscpi/config_demo.mbt", "docs/configuration-work-order.md",
+        "bench.mbt", "native/bench_capture.mbt", "cmd/moonscpi/bench_evidence.mbt",
+        "cmd/moonscpi/bench_demo.mbt", "docs/multi-instrument-bench.md",
     }
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()

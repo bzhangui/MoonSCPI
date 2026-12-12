@@ -49,7 +49,7 @@ def call(binary, *args, status=0, cwd=None):
 
 
 @contextmanager
-def fixture(sessions, *, truncate=False):
+def fixture(sessions, *, truncate=False, delays=None):
     """Check exact requests and require each connection to close."""
     failures = []
     with socket.socket() as listener:
@@ -66,6 +66,8 @@ def fixture(sessions, *, truncate=False):
                         for command, reply in exchanges:
                             observed = commands.readline(512)
                             assert observed == command, (command, observed)
+                            if delays and command in delays:
+                                time.sleep(delays[command])
                             if reply is None:
                                 # Leave the query unanswered until the client deadline.
                                 assert not select.select([listener], [], [], 0.05)[0], (
@@ -1377,6 +1379,110 @@ def check_configuration_work_order(binary, artifacts, root, version):
     print("PASS configuration work order: eight cases, verified gate, early stop and replay of partial captures")
 
 
+def check_multi_bench(binary, artifacts, root, version):
+    output = root / "bench simulation"
+    summary = json.loads(call(binary, "demo-bench", output).stdout)
+    expected = {
+        "normal": 0, "identity": 1, "configuration-rejected": 1, "configuration-changed": 1,
+        "timeout": 1, "disconnect": 1, "stale": 1, "drop": 2, "ripple": 2,
+        "shared-endpoint": 0, "retest": 0, "relocated": 0, "tampered": 1,
+    }
+    assert summary == json.loads((output / "summary.json").read_bytes())
+    assert summary["tool_version"] == version and summary["passed"] == len(expected)
+    assert {row["case"]: row["observed_exit"] for row in summary["cases"]} == expected
+    assert all(row["observed_exit"] == row["expected_exit"] for row in summary["cases"])
+    junit = ET.parse(output / "junit.xml").getroot()
+    assert (junit.get("tests"), junit.get("failures"), junit.get("errors")) == ("13", "0", "0")
+    original = json.loads(call(binary, "bench-verify", output / "normal.zip").stdout)
+    # The offline reader works after moving the complete directory away from its original path.
+    moved = output.rename(root / "relocated multi instrument bench")
+    normal = json.loads(call(binary, "bench-verify", "normal.zip", cwd=moved).stdout)
+    assert normal == original
+    metrics = {row["name"]: row for row in normal["report"]["metrics"]}
+    assert math.isclose(metrics["drop"]["value_mv"], 20, abs_tol=1e-9)
+    assert math.isclose(metrics["ripple"]["value_mv"], 30, abs_tol=1e-9)
+    windows = [role["window"] for role in normal["report"]["roles"]]
+    assert max(item["started_ms"] for item in windows) < min(item["finished_ms"] for item in windows)
+    with zipfile.ZipFile(moved / "normal.zip") as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert len(manifest["files"]) == 7
+        for item in manifest["files"]:
+            member = archive.read(item["path"])
+            assert len(member) == item["size"] and hashlib.sha256(member).hexdigest() == item["sha256"]
+    for name in ("identity", "configuration-rejected"):
+        blocked = json.loads(call(binary, "bench-verify", moved / f"{name}.zip").stdout)
+        assert all(role["window"] is None and not role["report"]["readings"]
+                   for role in blocked["report"]["roles"])
+    for name, diagnosis in [("timeout", "query deadline"), ("disconnect", "connection closed")]:
+        failed = json.loads(call(binary, "bench-verify", moved / f"{name}.zip").stdout)
+        roles = {role["role"]: role for role in failed["report"]["roles"]}
+        rows = {row["name"]: row for row in failed["report"]["metrics"]}
+        assert all(word in roles["meter"]["report"]["failure"]
+                   for word in (diagnosis, "FETC?", "stage=read", "received_bytes=5"))
+        assert roles["supply"]["report"]["status"] == roles["scope"]["report"]["status"] == 0
+        assert rows["drop"]["value_mv"] is None and rows["ripple"]["status"] == 0
+    stale = json.loads(call(binary, "bench-verify", moved / "stale.zip").stdout)
+    assert stale["report"]["metrics"][0]["reason"] == "capture_window_exceeded"
+    recovered = json.loads(call(binary, "bench-verify", "retest.zip", "--previous",
+                                "disconnect.zip", cwd=moved / "relocated").stdout)
+    assert recovered["attempt"] == 2 and recovered["report"]["status"] == 0
+    missing_link = call(binary, "bench-verify", "retest.zip", "--previous", "normal.zip", cwd=moved, status=1)
+    assert "attempt history" in missing_link.stderr
+    tampered = call(binary, "bench-verify", moved / "tampered.zip", status=1)
+    assert "recomputed report does not match: report.json" in tampered.stderr
+
+    for name, status, reason, tag in [
+        ("configuration-changed", 1, "configuration_incomparable", "error"),
+        ("drop", 2, "measurement_regression", "failure"),
+        ("ripple", 2, "measurement_regression", "failure"),
+    ]:
+        path = moved / f"{name}-gate.xml"
+        result = json.loads(call(binary, "bench-gate", moved / "normal.zip", moved / f"{name}.zip",
+                                 "--baseline-sha256", normal["sha256"], "--junit", path, status=status).stdout)
+        assert result["reason"] == reason and result["status"] == status
+        assert ET.parse(path).getroot().find(f"testcase/{tag}") is not None
+        if name.startswith("configuration"):
+            assert result["configuration"] == [
+                {"role": "meter", "reason": "configuration_changed", "fields": ["range"]}]
+        else:
+            assert [metric["name"] for metric in result["metrics"]] == [name]
+
+    # Retest the installed command against independent byte fixtures, with a fresh endpoint map.
+    supply = [(IDN, b"MoonSCPI,SimPSU,DEMO,1.0\n"), (b"OUTP?\n", b"1\n"), (b"MEAS:VOLT?\n", b"5.0\n")]
+    meter = [(IDN, b"MoonSCPI,SimDMM,DEMO,1.0\n"), (b"CONF?\n", b"VOLT:DC\n"),
+             (b"RANG?\n", b"10\n"), (b"FETC?\n", b"4975,4975,4975\n")]
+    scope = [(IDN, b"MoonSCPI,SimScope,DEMO,1.0\n"), (b"WAV:FORM?\n", b"BYTE\n"),
+             (b"WAV:PRE?\n", b"0,0,4,1,0.001,0,0,0.01,0,0\n"), (b"WAV:DATA?\n", b"#14\x00\x01\x02\x03\n")]
+    layout = moved / "independent-layout.json"
+    independent = moved / "independent-retest.zip"
+    with fixture([supply]) as a, fixture([meter]) as b, fixture([scope]) as c:
+        bindings = {role: {"host": host, "port": port}
+                    for role, (host, port) in zip(("supply", "meter", "scope"), (a, b, c))}
+        layout.write_text(json.dumps({"format": "moonscpi-bench-layout-v1", "roles": bindings}), encoding="utf-8")
+        preview = json.loads(call(binary, "bench-check", moved / "plan.json", layout).stdout)
+        assert [row["role"] for row in preview["roles"]] == ["supply", "meter", "scope"]
+        actual = json.loads(call(binary, "bench-retest", moved / "disconnect.zip", layout, independent).stdout)
+    assert actual == json.loads(call(binary, "bench-verify", independent, "--previous", moved / "disconnect.zip").stdout)
+    assert actual["attempt"] == 2 and math.isclose(actual["report"]["metrics"][0]["value_mv"], 25, abs_tol=1e-9)
+
+    # A deadline expiring while a verified endpoint waits at the barrier invalidates the joint attempt.
+    stopped_plan = moved / "preflight-timeout-plan.json"
+    plan = json.loads((moved / "plan.json").read_bytes())
+    plan["roles"]["supply"]["session_timeout_ms"] = 120
+    stopped_plan.write_text(json.dumps(plan), encoding="utf-8")
+    stopped_layout = moved / "preflight-timeout-layout.json"
+    with fixture([supply[:2]]) as a, fixture([meter[:3]], delays={b"RANG?\n": 0.35}) as b, fixture([scope[:2]]) as c:
+        bindings = {role: {"host": host, "port": port}
+                    for role, (host, port) in zip(("supply", "meter", "scope"), (a, b, c))}
+        stopped_layout.write_text(json.dumps({"format": "moonscpi-bench-layout-v1", "roles": bindings}), encoding="utf-8")
+        stopped = json.loads(call(binary, "bench-run", stopped_plan, stopped_layout,
+                                  moved / "preflight-timeout.zip", status=1).stdout)
+    assert all(role["window"] is None and not role["report"]["readings"] for role in stopped["report"]["roles"])
+    assert "session deadline" in stopped["report"]["roles"][0]["report"]["failure"]
+    shutil.copytree(moved, artifacts / "multi-bench", dirs_exist_ok=True)
+    print("PASS multi-bench: 13 linked simulations, concurrency, measurement gate, independent retest and relocated evidence")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
@@ -1405,6 +1511,7 @@ def main():
         check_reviewer_demo(binary, args.artifacts, root, version)
         check_buffered_readings(binary, args.artifacts, root)
         check_configuration_work_order(binary, args.artifacts, root, version)
+        check_multi_bench(binary, args.artifacts, root, version)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

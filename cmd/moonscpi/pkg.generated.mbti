@@ -20,7 +20,13 @@ type BatchArchive
 
 type BatchDiff
 
+type BenchDemoFault
+
+type BenchDemoWire
+
 type BenchJob
+
+type BenchProof
 
 type BoardResult
 
