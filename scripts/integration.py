@@ -20,6 +20,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from quality_checks import check_quality
 from matrix_checks import check_matrix_work_order
 from team_checks import check_team_workflow, instrument
 
@@ -40,10 +41,10 @@ POWER = [
 ]
 
 
-def call(binary, *args, status=0, cwd=None):
+def call(binary, *args, status=0, cwd=None, timeout=15):
     result = subprocess.run(
         [str(binary), *map(str, args)], text=True, encoding="utf-8",
-        capture_output=True, timeout=15, cwd=cwd,
+        capture_output=True, timeout=timeout, cwd=cwd,
     )
     assert result.returncode == status, (args, result.returncode, result.stdout, result.stderr)
     return result
@@ -1522,6 +1523,8 @@ def main():
         check_configuration_work_order(binary, args.artifacts, root, version)
         check_multi_bench(binary, args.artifacts, root, version)
         check_matrix_work_order(binary, args.artifacts, root, call, fixture)
+        check_quality(binary, root / "quality", call)
+        shutil.copytree(root / "quality", args.artifacts / "quality", dirs_exist_ok=True)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

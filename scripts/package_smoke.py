@@ -186,6 +186,15 @@ test "compile a matrix and keep empty points pending across package boundary" {{
   assert_eq(summary.statistics.length(), 12)
 }}
 """)
+        with (consumer / "consumer_wbtest.mbt").open("a", encoding="utf-8") as tests:
+            tests.write("""
+///|
+test "quality history across the package boundary" {
+  let quality = @scpi.analyze_attempts([2,0,2,0])
+  assert_true(quality.intermittent && quality.recovered)
+  assert_eq(quality.transitions, 3)
+}
+""")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
                        cwd=consumer, env=env, check=True, timeout=180)
@@ -196,12 +205,13 @@ test "compile a matrix and keep empty points pending across package boundary" {{
                           if path.is_file())
         subprocess.run([sys.executable, str(integration),
                         "--binary", str(executable), "--artifacts", str(artifacts)],
-                       cwd=consumer, env=env, check=True, timeout=90)
+                       cwd=consumer, env=env, check=True, timeout=240)
         if args.evidence:
             summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
             buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
             configured = json.loads((artifacts / "configuration-work-order" / "summary.json").read_bytes())
             multi_bench = json.loads((artifacts / "multi-bench" / "summary.json").read_bytes())
+            quality = json.loads((artifacts / "quality" / "summary.json").read_bytes())
             matrix_summary = json.loads((artifacts / "matrix-work-order" / "summary.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             delivery.update(
@@ -212,6 +222,10 @@ test "compile a matrix and keep empty points pending across package boundary" {{
                 buffered_readings=len(buffered["readings"]),
                 configuration_cases_passed=configured["passed"],
                 multi_bench_cases_passed=multi_bench["passed"],
+                quality_rounds=quality["normal"],
+                quality_faults=len(quality["faults"]),
+                endurance_cycles=quality["endurance"]["cycles"],
+                quality_batches=quality["batches"],
                 matrix_rounds_passed=matrix_summary["nominal_rounds_passed"],
                 matrix_cases_verified=matrix_summary["cases"],
             )
@@ -259,6 +273,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "bench.mbt", "native/bench_capture.mbt", "cmd/moonscpi/bench_evidence.mbt",
         "cmd/moonscpi/bench_demo.mbt", "docs/multi-instrument-bench.md",
         "matrix.mbt", "cmd/moonscpi/matrix_work_order.mbt", "docs/matrix-work-order.md",
+        "quality.mbt", "examples/quality-lot.json", "scripts/quality_checks.py", "docs/quality.md",
+        "cmd/moonscpi/quality_trend.mbt", "cmd/moonscpi/scheduler.mbt", "cmd/moonscpi/endurance.mbt",
         "examples/matrix-5v.json", "scripts/matrix_checks.py",
     }
     with zipfile.ZipFile(archive) as package:

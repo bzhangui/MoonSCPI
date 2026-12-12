@@ -54,7 +54,7 @@ def main():
     files = [
         ROOT / "LICENSE", ROOT / "README.md", ROOT / "moon.mod",
         ROOT / "scripts" / "integration.py", ROOT / "scripts" / "team_checks.py",
-        ROOT / "scripts" / "matrix_checks.py",
+        ROOT / "scripts" / "matrix_checks.py", ROOT / "scripts" / "quality_checks.py",
         *sorted((ROOT / "docs").glob("*.md")),
         *sorted((ROOT / "examples").glob("*.json")), *sorted((ROOT / "examples").glob("*.sha256")),
         ROOT / "licenses" / "simdutf-MIT.txt",
@@ -82,7 +82,7 @@ def main():
             subprocess.run(
                 [sys.executable, "scripts/integration.py", "--binary", str(executable),
                  "--artifacts", "demo"],
-                cwd=consumer, env=dict(os.environ, PYTHONUTF8="1"), check=True, timeout=150,
+                cwd=consumer, env=dict(os.environ, PYTHONUTF8="1"), check=True, timeout=240,
             )
         digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
         checksum = bundle.with_suffix(".zip.sha256")
