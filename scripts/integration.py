@@ -1306,6 +1306,77 @@ def check_reviewer_demo(binary, artifacts, root, version):
     print("PASS reviewer demo: seven simulated cases, relocated evidence, overwrite and tamper rejection")
 
 
+def check_configuration_work_order(binary, artifacts, root, version):
+    output = root / "configuration work order"
+    result = json.loads(call(binary, "demo-config", output).stdout)
+    expected = {
+        "normal": ("passed", 0), "config-rejected": ("configuration_mismatch", 1),
+        "config-changed": ("configuration_changed", 1), "regression": ("regression", 2),
+        "slow-query": ("passed", 0), "query-timeout": ("timeout", 1),
+        "session-timeout": ("timeout", 1), "partial-close": ("disconnected", 1),
+    }
+    assert result == json.loads((output / "summary.json").read_bytes())
+    assert result["passed"] == len(expected) and result["tool_version"] == version
+    assert result["work_order_status"] == 1
+    assert {row["board"]: (row["outcome"], row["status"])
+            for row in result["work_order"]["groups"][0]["boards"]} == expected
+    suite = ET.parse(output / "junit.xml").getroot()
+    assert (suite.get("tests"), suite.get("errors"), suite.get("failures")) == ("8", "0", "0")
+    assert {case.get("name") for case in suite.findall("testcase")} == set(expected)
+    preview = json.loads((output / "requests.json").read_bytes())
+    assert [row["query"] for row in preview["requests"]] == [
+        "*IDN?", "CONF?", "SENS:VOLT:DC:RANG?", "SAMP:COUN?", "READ?", "FETC?",
+    ]
+    assert preview["session_timeout_ms"] == 1500 and preview["requests"][-1]["timeout_ms"] == 900
+    rejected = [(IDN, b"MoonSCPI,SimDMM,DEMO,1.0\n"), (b"CONF?\n", b"VOLT:DC\r\n"),
+                (b"SENS:VOLT:DC:RANG?\n", b"100\n")]
+    actual = query(binary, "run", output / "plan.json", rejected, status=1)
+    assert json.loads(actual.stdout)["readings"] == []
+
+    moved = output.rename(root / "relocated configuration proof")
+    archive = moved / "work-order"
+    verified = json.loads(call(binary, "job-verify", "work-order", "--catalog",
+                               "catalog.json", cwd=moved, status=1).stdout)
+    assert verified == result["work_order"]
+    for name, reason in [("query-timeout", "query deadline"), ("session-timeout", "session deadline"),
+                         ("partial-close", "connection closed")]:
+        board = archive / "group-dmm" / "batch" / f"board-{name}"
+        raw = json.loads((board / "trace.json").read_bytes())
+        assert len(raw["exchanges"]) == 5 and raw["exchanges"][-1]["query"] == "READ?"
+        assert all(part in raw["failure"] for part in ("query 6 FETC?", "stage=read", "received_bytes=4", reason))
+        replay = json.loads(call(binary, "replay", board / "plan.json", board / "trace.json", status=1).stdout)
+        assert replay == json.loads((board / "report.json").read_bytes())
+        assert [row["value"] for row in replay["readings"]] == [5.0]
+
+    bundle_path = archive / "group-dmm" / "evidence.zip"
+    with zipfile.ZipFile(bundle_path) as bundle:
+        def board_report(name):
+            return json.loads(bundle.read(f"comparison/board-{name}.json"))
+        changed = board_report("config-changed")
+        assert changed["reason"] == "configuration_changed" and changed["configuration_fields"] == ["range"]
+        assert changed["readings"] is None
+        assert [changed[side]["configuration"][1]["value"] for side in ("baseline", "current")] == [10, 11]
+        mismatch = board_report("config-rejected")
+        assert mismatch["reason"] == "configuration_mismatch" and mismatch["configuration_fields"] == ["range"]
+        assert mismatch["readings"] is None
+        assert board_report("regression")["readings"]["beyond_tolerance"] == 1
+        assert board_report("slow-query")["readings"]["stable"] == 4
+    compare = json.loads(call(binary, "job-compare", archive, archive, "--catalog",
+                              moved / "catalog.json", status=1).stdout)
+    rows = {row["board"]: row for row in compare["boards"]}
+    assert rows["config-changed"]["reason"] == "configuration_changed"
+    assert rows["config-rejected"]["reason"] == "configuration_mismatch"
+    assert rows["config-rejected"]["configuration_fields"] == ["range"]
+    junit = moved / "gate.xml"
+    pin = result["work_order"]["groups"][0]["approval"]["baseline_sha256"]
+    call(binary, "bundle-gate", bundle_path, "--baseline-sha256", pin, "--junit", junit, status=1)
+    gate_cases = {case.get("name"): case for case in ET.parse(junit).getroot().findall("testcase")}
+    assert "configuration fields: range" in gate_cases["config-changed"].find("error").text
+    assert gate_cases["regression"].find("failure").get("type") == "regression"
+    shutil.copytree(moved, artifacts / "configuration-work-order", dirs_exist_ok=True)
+    print("PASS configuration work order: eight cases, verified gate, early stop and replay of partial captures")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
@@ -1333,6 +1404,7 @@ def main():
         check_team_workflow(binary, args.artifacts, root, call)
         check_reviewer_demo(binary, args.artifacts, root, version)
         check_buffered_readings(binary, args.artifacts, root)
+        check_configuration_work_order(binary, args.artifacts, root, version)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

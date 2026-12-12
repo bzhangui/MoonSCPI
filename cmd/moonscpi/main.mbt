@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.11.0"
+const VERSION = "0.12.0"
 
 ///|
 const HELP =
@@ -30,6 +30,7 @@ const HELP =
   #|moonscpi simulate CONFIG
   #|moonscpi demo NEW_DIR
   #|moonscpi demo-verify DIR
+  #|moonscpi demo-config NEW_DIR
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -199,6 +200,7 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["simulate", config] => simulate_instrument(config)
     ["demo", output] => reviewer_demo(output)
     ["demo-verify", folder] => verify_reviewer_demo(folder)
+    ["demo-config", folder] => configuration_demo(folder)
     [
       "baseline-review",
       before,

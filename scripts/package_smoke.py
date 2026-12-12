@@ -119,6 +119,32 @@ test "inspect and evaluate a consumer-authored buffered meter plan" {
   trace.exchanges[0] = { request: requests[0], bytes: b"LAB,METER,11,1.0\\n" }
   assert_eq(plan.evaluate(trace).readings.length(), 0)
 }
+
+///|
+test "compiled consumer runs configuration checks before measurement" {
+  let source =
+    #|{"name":"external configuration","expected_idn":"LAB,METER,10,1.0","configuration_checks":[{"name":"range","query":"RANG?","min":9,"max":11}],"session_timeout_ms":2000,"steps":[{"kind":"scalar","name":"v","query":"READ?","unit":"V","timeout_ms":800}]}
+  let plan = @scpi.Plan::parse(source)
+  let requests = plan.requests()
+  assert_eq(requests.map(req => req.query), ["*IDN?", "RANG?", "READ?"])
+  assert_eq(plan.session_timeout_ms(), Some(2000))
+  let trace : @scpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"LAB,METER,10,1.0\\n" },
+      { request: requests[1], bytes: b"10\\n" },
+      { request: requests[2], bytes: b"5.0\\n" },
+    ],
+    failure: None,
+  }
+  let baseline = plan.evaluate(trace)
+  assert_eq(baseline.status(), 0)
+  trace.exchanges[1] = { request: requests[1], bytes: b"11\\n" }
+  assert_eq(baseline.configuration_issue(plan.evaluate(trace)), Some(("configuration_changed", ["range"])))
+  trace.exchanges[1] = { request: requests[1], bytes: b"100\\n" }
+  let rejected = plan.evaluate(trace)
+  assert_eq(rejected.status(), 1)
+  assert_eq(rejected.readings.length(), 0)
+}
 ''', encoding="utf-8")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -134,6 +160,7 @@ test "inspect and evaluate a consumer-authored buffered meter plan" {
         if args.evidence:
             summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
             buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
+            configured = json.loads((artifacts / "configuration-work-order" / "summary.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             delivery.update(
                 tool_version=version,
@@ -141,6 +168,7 @@ test "inspect and evaluate a consumer-authored buffered meter plan" {
                 consumer_targets=["wasm", "wasm-gc", "js", "native"],
                 simulated_cases_passed=summary["passed"],
                 buffered_readings=len(buffered["readings"]),
+                configuration_cases_passed=configured["passed"],
             )
             args.evidence.parent.mkdir(parents=True, exist_ok=True)
             args.evidence.write_text(json.dumps(delivery, indent=2) + "\n", encoding="utf-8")
@@ -182,6 +210,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
         "cmd/moonscpi/review_demo.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
         "examples/dmm-buffered.json", "examples/simulator-dmm.json", "docs/buffered-readings.md",
+        "configuration.mbt", "cmd/moonscpi/config_demo.mbt", "docs/configuration-work-order.md",
     }
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()

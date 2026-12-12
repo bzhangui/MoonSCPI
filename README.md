@@ -25,7 +25,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.11.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.12.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -130,6 +130,10 @@ moonscpi job-verify _build/demo/work-order --catalog examples/baseline-catalog.j
 ## 团队接入
 
 `lab-pack` 和 `lab-check` 用于交接并预检完整台架配置。`simulate` 提供电源、万用表与示波器的本机 TCP 仿真。`baseline-review` 和 `baseline-promote` 核对候选读数、计划与容差，记录审批并保留历史。`job-trend` 汇总已核验的多份工单。完整仿真与原生包复现见[台架团队使用指南](docs/team-workflow.md)。
+
+## 配置核验与超时诊断
+
+计划可以在仪器身份确认后回读量程等配置，核验通过才发送测量查询。批次对比及工单门禁将配置不符或变化列为不可比，并指出相关字段。可为慢查询单独设置超时，为整个连接和采集设置总时限。原生 CLI 的 `demo-config` 可在本机运行八个工单场景，生成原始响应、报告和离线证据。[配置核验与复现指南](docs/configuration-work-order.md)
 
 ## 测试与实现范围
 

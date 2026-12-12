@@ -26,6 +26,10 @@ type BoardResult
 
 type CatalogRequest
 
+type ConfigDemoCase
+
+type DemoDmmBehavior
+
 type DemoScenario
 
 type EvidenceManifest

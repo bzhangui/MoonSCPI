@@ -3,3 +3,4 @@ _build/
 .moon-home/
 __pycache__/
 *.trace.json
+/申报资料/

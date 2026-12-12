@@ -170,7 +170,12 @@ async fn assemble_job_group(
 }
 
 ///|
-async fn run_job(job_path : String, catalog : String, folder : String) -> Int32 {
+async fn run_job(
+  job_path : String,
+  catalog : String,
+  folder : String,
+  emit~ : Bool = true,
+) -> Int32 {
   guard !folder.trim().is_empty() && !@fs.exists(folder[:]) else {
     raise UsageError("expected a new work order output directory: " + folder)
   }
@@ -197,7 +202,9 @@ async fn run_job(job_path : String, catalog : String, folder : String) -> Int32 
   }
   let report = derive_job_report(job, bytes, job_reader(folder))
   write_job_report(directory, folder, report)
-  line(report.json().stringify())
+  if emit {
+    line(report.json().stringify())
+  }
   report.status()
 }
 
