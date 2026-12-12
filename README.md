@@ -25,7 +25,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.13.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.14.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -138,6 +138,10 @@ moonscpi job-verify _build/demo/work-order --catalog examples/baseline-catalog.j
 ## 多仪器协同验收
 
 `bench-check` 校验角色和端点，`bench-run` 在全部仪器通过联合预检后采集，用电源、万用表和示波器验收电源轨。工单报告计算板端压降和纹波，可关联复测、搬移后离线复算，并与已批准的基线比较。用 `moonscpi demo-bench bench-demo` 可直接运行 13 个本机仿真场景。[多仪器工单指南](docs/multi-instrument-bench.md)
+
+## 多板多工况批次
+
+v0.14.0 的批次工单按板卡、硬件版本、工况和轮次登记采集点。操作员确认工况后，MoonSCPI 联合核验三类仪器的身份和配置。每轮独立保存，支持中止后续跑与定点复测。整批报告包含压降和纹波的中位数、最大值、极差，以及可离线重算的 ZIP 和 JUnit 门禁。两块板、三档工况、每档三轮共 18 轮的仿真可用 `python scripts/integration.py` 复现。[批次工单指南](docs/matrix-work-order.md)
 
 ## 测试与实现范围
 

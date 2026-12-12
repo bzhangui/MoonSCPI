@@ -20,6 +20,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 
+from matrix_checks import check_matrix_work_order
 from team_checks import check_team_workflow, instrument
 
 
@@ -49,13 +50,13 @@ def call(binary, *args, status=0, cwd=None):
 
 
 @contextmanager
-def fixture(sessions, *, truncate=False, delays=None):
+def fixture(sessions, *, truncate=False, delays=None, observe=None, timeout=5, allow_reset=False):
     """Check exact requests and require each connection to close."""
     failures = []
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
-        listener.settimeout(5)
+        listener.settimeout(timeout)
         def serve():
             try:
                 for exchanges in sessions:
@@ -66,6 +67,8 @@ def fixture(sessions, *, truncate=False, delays=None):
                         for command, reply in exchanges:
                             observed = commands.readline(512)
                             assert observed == command, (command, observed)
+                            if observe:
+                                observe(command, reply)
                             if delays and command in delays:
                                 time.sleep(delays[command])
                             if reply is None:
@@ -80,7 +83,11 @@ def fixture(sessions, *, truncate=False, delays=None):
                                     time.sleep(0.003)
                         if truncate:
                             conn.shutdown(socket.SHUT_WR)
-                        assert commands.read(1) == b"", "client sent a command after the expected sequence"
+                        try:
+                            assert commands.read(1) == b"", "client sent a command after the expected sequence"
+                        except ConnectionResetError:
+                            if not allow_reset or exchanges[-1][1] is not None:
+                                raise
             except Exception as exc:
                 failures.append(exc)
 
@@ -1512,6 +1519,7 @@ def main():
         check_buffered_readings(binary, args.artifacts, root)
         check_configuration_work_order(binary, args.artifacts, root, version)
         check_multi_bench(binary, args.artifacts, root, version)
+        check_matrix_work_order(binary, args.artifacts, root, call, fixture)
     print(f"Replay evidence: {args.artifacts.resolve()}")
 
 

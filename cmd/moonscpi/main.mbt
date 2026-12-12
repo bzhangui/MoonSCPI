@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.13.0"
+const VERSION = "0.14.0"
 
 ///|
 const HELP =
@@ -37,6 +37,13 @@ const HELP =
   #|moonscpi bench-verify ZIP [--previous PREVIOUS_ZIP]
   #|moonscpi bench-gate BASELINE CURRENT --baseline-sha256 SHA256 --junit NEW_FILE
   #|moonscpi demo-bench NEW_DIR
+  #|moonscpi matrix-init PLAN LAYOUT NEW_DIR
+  #|moonscpi matrix-record WORKSPACE BOARD CONDITION ROUND --confirm CONDITION [--timeout-ms N]
+  #|moonscpi matrix-retest WORKSPACE BOARD CONDITION ROUND --confirm CONDITION [--timeout-ms N]
+  #|moonscpi matrix-status WORKSPACE
+  #|moonscpi matrix-pack WORKSPACE NEW_ZIP
+  #|moonscpi matrix-verify ZIP
+  #|moonscpi matrix-gate BASELINE CURRENT --baseline-sha256 SHA256 --junit NEW_FILE
   #|moonscpi capture PLAN HOST PORT [--timeout-ms N]
   #|moonscpi replay PLAN TRACE [--csv]
   #|moonscpi --version
@@ -208,6 +215,39 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["demo-verify", folder] => verify_reviewer_demo(folder)
     ["demo-config", folder] => configuration_demo(folder)
     ["demo-bench", folder] => multi_bench_demo(folder)
+    ["matrix-init", plan, layout, folder] => matrix_init(plan, layout, folder)
+    [
+      "matrix-record"
+      | "matrix-retest" as action,
+      folder,
+      board,
+      condition,
+      round,
+      "--confirm",
+      confirmed,
+      .. rest,
+    ] =>
+      matrix_record(
+        folder,
+        board,
+        condition,
+        number(round, "round", 8),
+        confirmed,
+        action == "matrix-retest",
+        run_options(rest, false).timeout_ms,
+      )
+    ["matrix-status", folder] => matrix_status(folder)
+    ["matrix-pack", folder, output] => matrix_pack(folder, output)
+    ["matrix-verify", path] => matrix_verify(path)
+    [
+      "matrix-gate",
+      before,
+      after,
+      "--baseline-sha256",
+      digest,
+      "--junit",
+      junit,
+    ] => matrix_gate(before, after, digest, junit)
     ["bench-check", path, layout] => {
       let plan = @scpi.BenchPlan::parse(read_text(path, 262144)[:])
       let bindings = plan.bind(read_text(layout, 65536)[:])

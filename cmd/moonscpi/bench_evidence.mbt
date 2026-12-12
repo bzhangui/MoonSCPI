@@ -5,6 +5,7 @@ const BENCH_EVIDENCE_FORMAT = "moonscpi-bench-evidence-v1"
 struct BenchProof {
   plan : @scpi.BenchPlan
   source : Bytes
+  layout : Bytes
   report : @scpi.BenchReport
   number : Int32
   parent : String?
@@ -57,6 +58,7 @@ fn bench_read_proof(data : Bytes) -> BenchProof raise {
   {
     plan,
     source,
+    layout,
     report,
     number: number.to_int(),
     parent,
@@ -198,7 +200,7 @@ async fn run_bench_attempt(
     fast_store=true,
   )
   write_file_atomically(output, zip)
-  { plan, source, report, number, parent, digest: sha256(zip[:]), }
+  { plan, source, layout, report, number, parent, digest: sha256(zip[:]), }
 }
 
 ///|

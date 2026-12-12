@@ -1,0 +1,341 @@
+{
+  "format": "moonscpi-matrix-v1",
+  "name": "5 V rail lot 1",
+  "boards": [
+    {
+      "id": "A01",
+      "revision": "R1"
+    },
+    {
+      "id": "A02",
+      "revision": "R1"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "low",
+      "plan": {
+        "format": "moonscpi-bench-plan-v1",
+        "name": "low input",
+        "max_window_ms": 1000,
+        "roles": {
+          "supply": {
+            "name": "Supply terminal",
+            "expected_idn": "MoonSCPI,SimPSU,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "output",
+                "query": "OUTP?",
+                "equals": "1"
+              },
+              {
+                "name": "setpoint",
+                "query": "VOLT?",
+                "min": 4.73,
+                "max": 4.77
+              }
+            ],
+            "steps": [
+              {
+                "kind": "scalar",
+                "name": "voltage",
+                "query": "MEAS:VOLT?",
+                "unit": "V"
+              }
+            ]
+          },
+          "meter": {
+            "name": "Load terminal",
+            "expected_idn": "MoonSCPI,SimDMM,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "mode",
+                "query": "CONF?",
+                "equals": "VOLT:DC"
+              },
+              {
+                "name": "range",
+                "query": "RANG?",
+                "min": 9,
+                "max": 11
+              }
+            ],
+            "steps": [
+              {
+                "kind": "scalar-list",
+                "name": "voltage",
+                "query": "FETC?",
+                "samples": 3,
+                "unit": "mV"
+              }
+            ]
+          },
+          "scope": {
+            "name": "Load ripple",
+            "expected_idn": "MoonSCPI,SimScope,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "format",
+                "query": "WAV:FORM?",
+                "equals": "BYTE"
+              }
+            ],
+            "steps": [
+              {
+                "kind": "waveform",
+                "name": "ripple",
+                "preamble": "WAV:PRE?",
+                "query": "WAV:DATA?",
+                "encoding": "u8",
+                "unit": "V"
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "name": "drop",
+            "kind": "voltage-drop",
+            "supply": {
+              "role": "supply",
+              "step": "voltage"
+            },
+            "load": {
+              "role": "meter",
+              "step": "voltage"
+            },
+            "max_mv": 50,
+            "tolerance_mv": 10
+          },
+          {
+            "name": "ripple",
+            "kind": "peak-to-peak",
+            "source": {
+              "role": "scope",
+              "step": "ripple"
+            },
+            "max_mv": 50,
+            "tolerance_mv": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "nominal",
+      "plan": {
+        "format": "moonscpi-bench-plan-v1",
+        "name": "nominal input",
+        "max_window_ms": 1000,
+        "roles": {
+          "supply": {
+            "name": "Supply terminal",
+            "expected_idn": "MoonSCPI,SimPSU,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "output",
+                "query": "OUTP?",
+                "equals": "1"
+              },
+              {
+                "name": "setpoint",
+                "query": "VOLT?",
+                "min": 4.98,
+                "max": 5.02
+              }
+            ],
+            "steps": [
+              {
+                "kind": "scalar",
+                "name": "voltage",
+                "query": "MEAS:VOLT?",
+                "unit": "V"
+              }
+            ]
+          },
+          "meter": {
+            "name": "Load terminal",
+            "expected_idn": "MoonSCPI,SimDMM,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "mode",
+                "query": "CONF?",
+                "equals": "VOLT:DC"
+              },
+              {
+                "name": "range",
+                "query": "RANG?",
+                "min": 9,
+                "max": 11
+              }
+            ],
+            "steps": [
+              {
+                "kind": "scalar-list",
+                "name": "voltage",
+                "query": "FETC?",
+                "samples": 3,
+                "unit": "mV"
+              }
+            ]
+          },
+          "scope": {
+            "name": "Load ripple",
+            "expected_idn": "MoonSCPI,SimScope,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "format",
+                "query": "WAV:FORM?",
+                "equals": "BYTE"
+              }
+            ],
+            "steps": [
+              {
+                "kind": "waveform",
+                "name": "ripple",
+                "preamble": "WAV:PRE?",
+                "query": "WAV:DATA?",
+                "encoding": "u8",
+                "unit": "V"
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "name": "drop",
+            "kind": "voltage-drop",
+            "supply": {
+              "role": "supply",
+              "step": "voltage"
+            },
+            "load": {
+              "role": "meter",
+              "step": "voltage"
+            },
+            "max_mv": 50,
+            "tolerance_mv": 10
+          },
+          {
+            "name": "ripple",
+            "kind": "peak-to-peak",
+            "source": {
+              "role": "scope",
+              "step": "ripple"
+            },
+            "max_mv": 50,
+            "tolerance_mv": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "high",
+      "plan": {
+        "format": "moonscpi-bench-plan-v1",
+        "name": "high input",
+        "max_window_ms": 1000,
+        "roles": {
+          "supply": {
+            "name": "Supply terminal",
+            "expected_idn": "MoonSCPI,SimPSU,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "output",
+                "query": "OUTP?",
+                "equals": "1"
+              },
+              {
+                "name": "setpoint",
+                "query": "VOLT?",
+                "min": 5.23,
+                "max": 5.27
+              }
+            ],
+            "steps": [
+              {
+                "kind": "scalar",
+                "name": "voltage",
+                "query": "MEAS:VOLT?",
+                "unit": "V"
+              }
+            ]
+          },
+          "meter": {
+            "name": "Load terminal",
+            "expected_idn": "MoonSCPI,SimDMM,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "mode",
+                "query": "CONF?",
+                "equals": "VOLT:DC"
+              },
+              {
+                "name": "range",
+                "query": "RANG?",
+                "min": 9,
+                "max": 11
+              }
+            ],
+            "steps": [
+              {
+                "kind": "scalar-list",
+                "name": "voltage",
+                "query": "FETC?",
+                "samples": 3,
+                "unit": "mV"
+              }
+            ]
+          },
+          "scope": {
+            "name": "Load ripple",
+            "expected_idn": "MoonSCPI,SimScope,DEMO,1.0",
+            "configuration_checks": [
+              {
+                "name": "format",
+                "query": "WAV:FORM?",
+                "equals": "BYTE"
+              }
+            ],
+            "steps": [
+              {
+                "kind": "waveform",
+                "name": "ripple",
+                "preamble": "WAV:PRE?",
+                "query": "WAV:DATA?",
+                "encoding": "u8",
+                "unit": "V"
+              }
+            ]
+          }
+        },
+        "metrics": [
+          {
+            "name": "drop",
+            "kind": "voltage-drop",
+            "supply": {
+              "role": "supply",
+              "step": "voltage"
+            },
+            "load": {
+              "role": "meter",
+              "step": "voltage"
+            },
+            "max_mv": 50,
+            "tolerance_mv": 10
+          },
+          {
+            "name": "ripple",
+            "kind": "peak-to-peak",
+            "source": {
+              "role": "scope",
+              "step": "ripple"
+            },
+            "max_mv": 50,
+            "tolerance_mv": 10
+          }
+        ]
+      }
+    }
+  ],
+  "rounds": 3
+}

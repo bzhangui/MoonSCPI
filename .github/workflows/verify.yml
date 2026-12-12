@@ -99,6 +99,7 @@ jobs:
             _build/demo/buffered-readings
             _build/demo/configuration-work-order
             _build/demo/multi-bench
+            _build/demo/matrix-work-order
             _build/source-delivery.json
           if-no-files-found: error
           retention-days: 30

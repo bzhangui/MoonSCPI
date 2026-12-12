@@ -168,6 +168,24 @@ test "consumer calculates voltage drop from two instrument roles" {
   assert_true((report.measurements[0].value_mv.unwrap() - 20.0).abs() < 0.000001)
 }
 ''', encoding="utf-8")
+        matrix = json.loads((ROOT / "examples" / "matrix-5v.json").read_bytes())
+        matrix_text = json.dumps(matrix, separators=(",", ":"))
+        with (consumer / "consumer_wbtest.mbt").open("a", encoding="utf-8") as tests:
+            tests.write(f"""
+///|
+test "compile a matrix and keep empty points pending across package boundary" {{
+  let matrix_json =
+    #|{matrix_text}
+  let plan = @scpi.MatrixPlan::parse(matrix_json)
+  assert_eq(plan.points.length(), 18)
+  assert_eq(plan.find("A02", "high", 3), Some(17))
+  assert_eq(plan.find("A03", "high", 3), None)
+  let summary = plan.summarize(plan.points.map(_ => None))
+  assert_eq(summary.status, 1)
+  assert_eq(summary.missing, 18)
+  assert_eq(summary.statistics.length(), 12)
+}}
+""")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
                        cwd=consumer, env=env, check=True, timeout=180)
@@ -184,6 +202,7 @@ test "consumer calculates voltage drop from two instrument roles" {
             buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
             configured = json.loads((artifacts / "configuration-work-order" / "summary.json").read_bytes())
             multi_bench = json.loads((artifacts / "multi-bench" / "summary.json").read_bytes())
+            matrix_summary = json.loads((artifacts / "matrix-work-order" / "summary.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             delivery.update(
                 tool_version=version,
@@ -193,6 +212,8 @@ test "consumer calculates voltage drop from two instrument roles" {
                 buffered_readings=len(buffered["readings"]),
                 configuration_cases_passed=configured["passed"],
                 multi_bench_cases_passed=multi_bench["passed"],
+                matrix_rounds_passed=matrix_summary["nominal_rounds_passed"],
+                matrix_cases_verified=matrix_summary["cases"],
             )
             args.evidence.parent.mkdir(parents=True, exist_ok=True)
             args.evidence.write_text(json.dumps(delivery, indent=2) + "\n", encoding="utf-8")
@@ -237,6 +258,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "configuration.mbt", "cmd/moonscpi/config_demo.mbt", "docs/configuration-work-order.md",
         "bench.mbt", "native/bench_capture.mbt", "cmd/moonscpi/bench_evidence.mbt",
         "cmd/moonscpi/bench_demo.mbt", "docs/multi-instrument-bench.md",
+        "matrix.mbt", "cmd/moonscpi/matrix_work_order.mbt", "docs/matrix-work-order.md",
+        "examples/matrix-5v.json", "scripts/matrix_checks.py",
     }
     with zipfile.ZipFile(archive) as package:
         names = package.namelist()

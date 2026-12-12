@@ -71,6 +71,8 @@ type JobReport
 
 type JobRow
 
+type MatrixRun
+
 type RunArchive
 
 type RunOptions
