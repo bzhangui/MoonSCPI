@@ -38,12 +38,30 @@ pub async fn capture_bench(
   bindings : Array[@scpi.Board],
   samples~ : Array[Double] = [],
   timeout_ms~ : Int32 = 3000,
+  audit~ : Bool = false,
+  approved~ : Array[@scpi.Readiness] = [],
 ) -> Array[@scpi.BenchCapture] {
   guard bindings.length() == plan.roles.length() && bindings.length() > 0 else {
     raise @scpi.PlanError("bench binding count does not match the plan")
   }
+  guard approved.is_empty() ||
+    (!audit && approved.length() == bindings.length()) else {
+    raise @scpi.PlanError("invalid readiness bindings")
+  }
   let seen = Map([])
   for index, binding in bindings {
+    if audit || !approved.is_empty() {
+      let role = plan.roles[index]
+      let queries = role.plan.readiness_queries()
+      if approved.get(index) is Some(baseline) {
+        guard baseline.failure is None &&
+          baseline.identity is Some(id) &&
+          baseline.settings.length() + 1 == queries.length() else {
+          raise @scpi.PlanError("incomplete readiness baseline")
+        }
+        ignore(role.plan.verify_identification(Line(id)))
+      }
+    }
     validate_endpoint(binding.host, binding.port, timeout_ms)
     let endpoint = binding.endpoint.key()
     guard binding.id == plan.roles[index].name && !seen.contains(endpoint) else {
@@ -73,6 +91,8 @@ pub async fn capture_bench(
         Some(preflight),
         origin,
         validate_role=role.name,
+        audit~,
+        approved=approved.get(index),
         endpoint=binding.endpoint,
       )
       { role: role.name, trace, window, }

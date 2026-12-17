@@ -214,6 +214,8 @@ pub fn Plan::describe_requests(Self) -> @json.Json
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::preflight_count(Self) -> Int32
+pub fn Plan::readiness(Self, Trace) -> Readiness raise ScpiError
+pub fn Plan::readiness_queries(Self) -> Array[String] raise ScpiError
 pub fn Plan::requests(Self) -> Array[Request]
 pub fn Plan::retry_safe(Self) -> Bool
 pub fn Plan::scheduled_requests(Self) -> Array[(Request, Int32?)]
@@ -223,6 +225,14 @@ pub fn Plan::verify_identification(Self, Response) -> String raise ScpiError
 type PlannedStep
 
 type Profile
+
+pub struct Readiness {
+  identity : String?
+  settings : Array[ConfigurationReading]
+  failure : String?
+}
+pub fn Readiness::check_setting(Self, Int32, ConfigurationReading) -> Unit raise ScpiError
+pub fn Readiness::to_json(Self) -> @json.Json
 
 pub(all) struct Reading {
   step : String

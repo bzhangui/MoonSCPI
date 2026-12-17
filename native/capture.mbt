@@ -119,6 +119,8 @@ async fn capture_on_socket(
   timings~ : Array[Int64] = [],
   retryable~ : Array[Bool] = [],
   validate_role~ : String = "",
+  audit~ : Bool = false,
+  approved~ : @scpi.Readiness? = None,
 ) -> (@scpi.Trace, @scpi.CaptureWindow?) {
   let exchanges : Array[@scpi.Exchange] = []
   let mut arrived = false
@@ -134,6 +136,9 @@ async fn capture_on_socket(
     defer socket.close()
     let mut remaining = @scpi.MAX_CAPTURE_BYTES
     for index, entry in plan.scheduled_requests() {
+      if audit && index == plan.preflight_count() {
+        break
+      }
       if index == plan.preflight_count() && coordinate is Some(preflight) {
         if preflight.stability is Some(rule) && rule.role == validate_role {
           progress.context = "settling " + rule.query
@@ -190,6 +195,9 @@ async fn capture_on_socket(
         validate_idn(plan.verify_identification(response))
       } else if plan.configuration_at(index, response) is Some(observation) {
         observation.require_match()
+        if approved is Some(baseline) {
+          baseline.check_setting(index - 1, observation)
+        }
       }
     }
   }
@@ -240,7 +248,7 @@ async fn capture_on_socket(
     started_ms,
     finished_ms: @aio.now() - origin,
   })
-  if coordinate is Some(preflight) {
+  if !audit && coordinate is Some(preflight) {
     if !arrived {
       preflight.arrive(false)
     } else if started_ms is None && failure is Some(_) {
