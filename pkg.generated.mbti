@@ -23,6 +23,8 @@ pub fn decode(Mode, BytesView) -> Response raise ScpiError
 
 pub fn instrument_list() -> @json.Json
 
+pub fn series_statistics(ArrayView[Double]) -> SeriesStats raise ScpiError
+
 pub fn valid_endpoint(String, Int32) -> Bool
 
 // Errors
@@ -76,6 +78,7 @@ pub fn BenchPlan::bind(Self, StringView) -> Array[Board] raise ScpiError
 pub fn BenchPlan::compare(Self, BenchReport, BenchReport) -> (Int32, @json.Json) raise ScpiError
 pub fn BenchPlan::evaluate(Self, Array[BenchCapture]) -> BenchReport raise ScpiError
 pub fn BenchPlan::parse(StringView) -> Self raise ScpiError
+pub fn BenchPlan::series_policy(Self, StringView) -> SeriesPolicy raise ScpiError
 
 pub struct BenchReport {
   name : String
@@ -276,6 +279,26 @@ pub(all) struct Request {
 pub(all) enum Response {
   Line(String)
   Binary(Bytes)
+}
+
+pub struct SeriesPolicy {
+  board : String
+  rounds : Int32
+  interval_ms : Int32
+  // private fields
+}
+pub fn SeriesPolicy::judge(Self, Map[String, Array[Double]]) -> (Bool, @json.Json) raise ScpiError
+pub fn SeriesPolicy::same_run(Self, Self) -> Bool
+
+pub struct SeriesStats {
+  mean_mv : Double
+  stddev_mv : Double
+  min_mv : Double
+  max_mv : Double
+  min_round : Int32
+  max_round : Int32
+  span_mv : Double
+  drift_mv : Double
 }
 
 pub struct Stability {
