@@ -23,6 +23,8 @@ pub fn decode(Mode, BytesView) -> Response raise ScpiError
 
 pub fn instrument_list() -> @json.Json
 
+pub fn series_segments(Int32, Int32, ArrayView[Int32], blocked? : Bool) -> Array[Int32] raise ScpiError
+
 pub fn series_statistics(ArrayView[Double]) -> SeriesStats raise ScpiError
 
 pub fn valid_endpoint(String, Int32) -> Bool
