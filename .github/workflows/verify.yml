@@ -102,6 +102,7 @@ jobs:
             _build/demo/matrix-work-order
             _build/demo/quality
             _build/demo/transport
+            _build/demo/readiness
             _build/source-delivery.json
           if-no-files-found: error
           retention-days: 30

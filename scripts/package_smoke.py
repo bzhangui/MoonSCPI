@@ -207,6 +207,16 @@ test "serial endpoint and profile in external consumer" {
   plan.check_endpoint(ep)
   assert_true(plan.retry_safe())
 }
+
+///|
+test "commissioning prefix across the public package boundary" {
+  let source =
+    #|{"name":"supply","expected_idn":"A,B,C,D","steps":[{"kind":"scalar","name":"v","query":"MEAS:VOLT?"}]}
+  let p = @scpi.Plan::parse(source)
+  assert_eq(p.readiness_queries(), ["*IDN?"])
+  let result = p.readiness({exchanges:[{request:p.requests()[0],bytes:b"A,B,C,D\\n"}],failure:None})
+  assert_true(result.failure is None)
+}
 """)
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -228,7 +238,9 @@ test "serial endpoint and profile in external consumer" {
             matrix_summary = json.loads((artifacts / "matrix-work-order" / "summary.json").read_bytes())
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             mixed = json.loads((artifacts / "transport" / "summary.json").read_bytes())
+            ready = json.loads((artifacts / "readiness" / "summary.json").read_bytes())
             delivery.update(
+                readiness_cases=ready["cases"],
                 mixed_rounds=mixed["normal"], mixed_cycles=sum(item["cycles"] for item in mixed["cycles"]),
                 mixed_faults=len(mixed["faults"]), mixed_serial=mixed["serial"],
                 mixed_transports=mixed["transports"], mixed_exchanges=mixed["exchanges"],
@@ -261,6 +273,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "readiness.mbt", "readiness_test.mbt", "cmd/moonscpi/readiness.mbt",
+        "scripts/readiness_checks.py", "examples/readiness.json", "docs/readiness.md",
         "native/moon.pkg", "native/wire.mbt", "native/serial.c", "endpoint.mbt",
         "scripts/visa_bridge.py", "scripts/transport_checks.py", "docs/transports.md",
         "examples/serial.json", "examples/meter-2000.json", "examples/mock-meter.json",
