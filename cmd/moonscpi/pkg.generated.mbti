@@ -81,6 +81,8 @@ type RunOptions
 
 type SeriesRun
 
+type SeriesWork
+
 type SimFault
 
 type SimInstrument

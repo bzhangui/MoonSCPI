@@ -7,6 +7,7 @@ struct SeriesRun {
   values : Map[String, Array[Double]]
   records : Array[Json]
   failures : Array[Json]
+  sessions : Array[Json]
   mut blocked : Bool
 }
 
@@ -21,6 +22,7 @@ fn SeriesRun::new(a : ReadyProof, rules : Bytes) -> SeriesRun raise {
     values: Map([]),
     records: [],
     failures: [],
+    sessions: [],
     blocked: false,
   }
 }
@@ -95,23 +97,24 @@ fn SeriesRun::summary(self : SeriesRun) -> (Int32, Json) raise {
   } else {
     0
   }
-  (
-    status,
-    Json::object(
-      Map([
-        ("format", Json("moonscpi-series-report-v1")),
-        ("board", Json(self.policy.board)),
-        ("status", Json(status)),
-        ("planned", Json(self.policy.rounds)),
-        ("attempted", Json(self.records.length())),
-        ("baseline_sha256", Json(self.baseline.digest)),
-        ("rules_sha256", Json(self.rules_hash)),
-        ("failed_rounds", Json::array(self.failures)),
-        ("metrics", metrics),
-        ("rounds", Json::array(self.records)),
-      ]),
-    ),
-  )
+  let fields = Map([
+    ("format", Json("moonscpi-series-report-v1")),
+    ("board", Json(self.policy.board)),
+    ("status", Json(status)),
+    ("planned", Json(self.policy.rounds)),
+    ("attempted", Json(self.records.length())),
+    ("baseline_sha256", Json(self.baseline.digest)),
+    ("rules_sha256", Json(self.rules_hash)),
+    ("failed_rounds", Json::array(self.failures)),
+    ("metrics", metrics),
+    ("rounds", Json::array(self.records)),
+  ])
+  if !self.sessions.is_empty() {
+    fields["format"] = Json("moonscpi-series-report-v2")
+    fields["sessions"] = Json::array(self.sessions)
+    fields["session_rounds"] = self.segment_counts()
+  }
+  (status, Json::object(fields))
 }
 
 ///|
@@ -126,6 +129,7 @@ async fn series_run(
   rules_path : String,
   folder : String,
   timeout : Int32,
+  init~ : Bool = false,
 ) -> Int32 {
   let ready = read_bytes(file, 8388608)
   guard sha256(ready[:]) == pin else {
@@ -136,32 +140,16 @@ async fn series_run(
   let series = SeriesRun::new(a, rules)
   let dir = new_output_directory(folder)
   defer dir.close()
+  let lock = lock_workbench(folder, create=true)
+  defer lock.close()
   write_file_atomically(folder + "/ready.json", ready)
   write_file_atomically(folder + "/rules.json", rules)
-  let mut previous : BenchProof? = None
-  for i in 1..<=series.policy.rounds {
-    if i > 1 && series.policy.interval_ms > 0 {
-      @aio.sleep(series.policy.interval_ms)
-    }
-    let proof = run_bench_attempt(
-      @utf8.encode(a.source[:]),
-      @utf8.encode(a.layout[:]),
-      folder + "/round-" + i.to_string() + ".zip",
-      timeout,
-      previous,
-      approved=a.results,
-    )
-    series.add(proof, previous.map(p => p.digest))
-    if series.blocked {
-      break
-    }
-    previous = Some(proof)
+  let work = SeriesWork::new(folder, series)
+  if init {
+    line(work.progress(false).stringify())
+    return 0
   }
-  let (status, report) = series.summary()
-  let raw = json_bytes(report)
-  write_file_atomically(folder + "/report.json", raw)
-  line(series_output(sha256(raw[:]), report))
-  status
+  work.advance(128, timeout)
 }
 
 ///|
@@ -174,21 +162,9 @@ async fn series_verify(
   guard sha256(raw[:]) == pin else {
     raise UsageError("series SHA-256 mismatch")
   }
-  let a = parse_ready(read_bytes(folder + "/ready.json", 8388608))
-  let series = SeriesRun::new(a, read_bytes(folder + "/rules.json", 65536))
-  let mut parent = None
-  for i in 1..<=series.policy.rounds {
-    let path = folder + "/round-" + i.to_string() + ".zip"
-    if series.blocked {
-      guard !@fs.exists(path[:]) else {
-        raise UsageError("unexpected round after stop")
-      }
-      continue
-    }
-    let proof = bench_read_proof(read_bytes(path, MAX_EVIDENCE_BYTES))
-    series.add(proof, parent)
-    parent = Some(proof.digest)
-  }
+  let work = load_series(folder, legacy=true)
+  let series = work.series
+  guard work.terminal() else { raise UsageError("incomplete series evidence") }
   let (status, report) = series.summary()
   guard json_bytes(report) == raw else {
     raise UsageError("recomputed series report mismatch")
@@ -197,7 +173,7 @@ async fn series_verify(
     guard !series.blocked else {
       raise UsageError("incomplete series cannot be rejudged")
     }
-    let fresh = SeriesRun::new(a, read_bytes(path, 65536))
+    let fresh = SeriesRun::new(series.baseline, read_bytes(path, 65536))
     guard series.policy.same_run(fresh.policy) else {
       raise UsageError("only series thresholds may change")
     }

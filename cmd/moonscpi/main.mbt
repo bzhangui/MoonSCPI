@@ -1,8 +1,11 @@
 ///|
-const VERSION = "0.18.0"
+const VERSION = "0.19.0"
 
 ///|
 const HELP =
+  #|moonscpi series-init READY SHA256 RULES NEW_DIR
+  #|moonscpi series-status DIR [CHECKPOINT]
+  #|moonscpi series-resume DIR CHECKPOINT --confirm BOARD [--rounds N] [--timeout-ms N]
   #|moonscpi series-run READY SHA256 RULES NEW_DIR [--timeout-ms N]
   #|moonscpi series-verify DIR SHA256
   #|moonscpi series-rejudge DIR SHA256 NEW_RULES
@@ -193,6 +196,18 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["--version"] => {
       line("moonscpi " + VERSION)
       0
+    }
+    ["series-init", file, pin, rules, folder] =>
+      series_run(file, pin, rules, folder, 3000, init=true)
+    ["series-status", folder] => series_status(folder, None)
+    ["series-status", folder, pin] => series_status(folder, Some(pin))
+    ["series-resume", folder, pin, "--confirm", board, .. flags] => {
+      let (count, timeout) = match flags {
+        ["--rounds", n, .. rest] =>
+          (number(n, "rounds", 128), run_options(rest, false).timeout_ms)
+        _ => (128, run_options(flags, false).timeout_ms)
+      }
+      series_resume(folder, pin, board, count, timeout)
     }
     ["series-run", file, pin, rules, folder, .. flags] =>
       series_run(file, pin, rules, folder, run_options(flags, false).timeout_ms)
