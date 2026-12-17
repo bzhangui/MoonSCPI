@@ -1,0 +1,10 @@
+{
+  "format": "moonscpi-series-v1",
+  "board": "RailBoard-001",
+  "rounds": 5,
+  "interval_ms": 0,
+  "limits": {
+    "drop": {"max_span_mv": 5, "max_abs_drift_mv": 3, "max_stddev_mv": 2},
+    "ripple": {"max_span_mv": 5, "max_abs_drift_mv": 3, "max_stddev_mv": 2}
+  }
+}

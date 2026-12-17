@@ -1,8 +1,11 @@
 ///|
-const VERSION = "0.17.0"
+const VERSION = "0.18.0"
 
 ///|
 const HELP =
+  #|moonscpi series-run READY SHA256 RULES NEW_DIR [--timeout-ms N]
+  #|moonscpi series-verify DIR SHA256
+  #|moonscpi series-rejudge DIR SHA256 NEW_RULES
   #|moonscpi bench-ready PLAN LAYOUT NEW_JSON [--timeout-ms N]
   #|moonscpi ready-verify JSON SHA256
   #|moonscpi ready-diff BEFORE SHA256 AFTER SHA256
@@ -191,6 +194,11 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["series-run", file, pin, rules, folder, .. flags] =>
+      series_run(file, pin, rules, folder, run_options(flags, false).timeout_ms)
+    ["series-verify", folder, pin] => series_verify(folder, pin, None)
+    ["series-rejudge", folder, pin, rules] =>
+      series_verify(folder, pin, Some(rules))
     ["bench-ready", file, layout, output, .. flags] =>
       bench_ready(file, layout, output, run_options(flags, false).timeout_ms)
     ["ready-verify", file, pin] => {

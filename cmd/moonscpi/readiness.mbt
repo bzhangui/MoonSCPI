@@ -174,6 +174,20 @@ async fn ready_diff(a : ReadyProof, b : ReadyProof) -> Int32 {
 async fn ready_confirm(a : ReadyProof, path : String) -> Int32 {
   a.require_approval()
   let proof = bench_read_proof(read_bytes(path, MAX_EVIDENCE_BYTES))
+  a.check_acquisition(proof)
+  line(
+    Json::object(
+      Map([("baseline_sha256", Json(a.digest)), ("acquisition", proof.json())]),
+    ).stringify(),
+  )
+  proof.report.status
+}
+
+///|
+fn ReadyProof::check_acquisition(
+  a : ReadyProof,
+  proof : BenchProof,
+) -> Unit raise {
   guard proof.source == @utf8.encode(a.source[:]) &&
     proof.layout == @utf8.encode(a.layout[:]) else {
     raise UsageError("different readiness plan or layout")
@@ -198,10 +212,4 @@ async fn ready_confirm(a : ReadyProof, path : String) -> Int32 {
       a.results[i].check_setting(j, setting)
     }
   }
-  line(
-    Json::object(
-      Map([("baseline_sha256", Json(a.digest)), ("acquisition", proof.json())]),
-    ).stringify(),
-  )
-  proof.report.status
 }

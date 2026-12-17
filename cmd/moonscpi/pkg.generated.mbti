@@ -79,6 +79,8 @@ type RunArchive
 
 type RunOptions
 
+type SeriesRun
+
 type SimFault
 
 type SimInstrument
