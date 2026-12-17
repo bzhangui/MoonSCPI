@@ -224,6 +224,11 @@ test "series statistics from an external package" {
   assert_eq(stats.stddev_mv, 1.0)
   assert_eq(stats.drift_mv, 2.0)
 }
+
+///|
+test "handover counts retain interrupted sessions" {
+  assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
+}
 """)
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -247,7 +252,9 @@ test "series statistics from an external package" {
             mixed = json.loads((artifacts / "transport" / "summary.json").read_bytes())
             ready = json.loads((artifacts / "readiness" / "summary.json").read_bytes())
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
+            handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                handover_cases=handover["cases"],
                 series_cases=series["cases"],
                 readiness_cases=ready["cases"],
                 mixed_rounds=mixed["normal"], mixed_cycles=sum(item["cycles"] for item in mixed["cycles"]),
@@ -282,6 +289,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "handover.mbt", "handover_test.mbt", "cmd/moonscpi/series_recovery.mbt",
+        "scripts/handover_checks.py", "docs/handover.md",
         "series.mbt", "series_test.mbt", "cmd/moonscpi/series.mbt",
         "scripts/series_checks.py", "examples/series.json", "docs/series.md",
         "readiness.mbt", "readiness_test.mbt", "cmd/moonscpi/readiness.mbt",
