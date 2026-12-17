@@ -73,6 +73,8 @@ type JobRow
 
 type MatrixRun
 
+type ReadyProof
+
 type RunArchive
 
 type RunOptions

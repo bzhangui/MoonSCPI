@@ -1,8 +1,13 @@
 ///|
-const VERSION = "0.16.0"
+const VERSION = "0.17.0"
 
 ///|
 const HELP =
+  #|moonscpi bench-ready PLAN LAYOUT NEW_JSON [--timeout-ms N]
+  #|moonscpi ready-verify JSON SHA256
+  #|moonscpi ready-diff BEFORE SHA256 AFTER SHA256
+  #|moonscpi ready-run JSON SHA256 NEW_ZIP [--timeout-ms N]
+  #|moonscpi ready-confirm JSON SHA256 ZIP
   #|moonscpi instrument-list
   #|moonscpi instrument-probe ENDPOINT
   #|moonscpi instrument-check PLAN ENDPOINT
@@ -185,6 +190,42 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["--version"] => {
       line("moonscpi " + VERSION)
       0
+    }
+    ["bench-ready", file, layout, output, .. flags] =>
+      bench_ready(file, layout, output, run_options(flags, false).timeout_ms)
+    ["ready-verify", file, pin] => {
+      let a = load_ready(file, pin)
+      line(a.summary().stringify())
+      if a.ok() {
+        0
+      } else {
+        1
+      }
+    }
+    ["ready-diff", file, pin, other, second] =>
+      ready_diff(load_ready(file, pin), load_ready(other, second))
+    ["ready-confirm", file, pin, path] =>
+      ready_confirm(load_ready(file, pin), path)
+    ["ready-run", file, pin, output, .. flags] => {
+      let a = load_ready(file, pin)
+      a.require_approval()
+      let proof = run_bench_attempt(
+        @utf8.encode(a.source[:]),
+        @utf8.encode(a.layout[:]),
+        output,
+        run_options(flags, false).timeout_ms,
+        None,
+        approved=a.results,
+      )
+      line(
+        Json::object(
+          Map([
+            ("baseline_sha256", Json(a.digest)),
+            ("acquisition", proof.json()),
+          ]),
+        ).stringify(),
+      )
+      proof.report.status
     }
     ["instrument-list"] => {
       line(@scpi.instrument_list().stringify())

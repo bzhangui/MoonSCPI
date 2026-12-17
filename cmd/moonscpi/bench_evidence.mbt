@@ -3,6 +3,7 @@ const BENCH_EVIDENCE_FORMAT = "moonscpi-bench-evidence-v1"
 
 ///|
 struct BenchProof {
+  captures : Array[@scpi.BenchCapture]
   plan : @scpi.BenchPlan
   source : Bytes
   layout : Bytes
@@ -79,6 +80,7 @@ fn bench_read_proof(data : Bytes) -> BenchProof raise {
     source,
     layout,
     report,
+    captures,
     number: number.to_int(),
     parent,
     digest: sha256(data[:]),
@@ -122,6 +124,8 @@ async fn bench_capture_locked(
   bindings : Array[@scpi.Board],
   samples : Array[Double],
   timeout_ms : Int32,
+  audit~ : Bool = false,
+  approved~ : Array[@scpi.Readiness] = [],
 ) -> Array[@scpi.BenchCapture] {
   let home = match @env.get_env_var("LOCALAPPDATA") {
     Some(path) => Some(path)
@@ -163,7 +167,14 @@ async fn bench_capture_locked(
       }
     }
   })
-  @runner.capture_bench(plan, bindings, timeout_ms~, samples~)
+  @runner.capture_bench(
+    plan,
+    bindings,
+    timeout_ms~,
+    samples~,
+    audit~,
+    approved~,
+  )
 }
 
 ///|
@@ -173,6 +184,7 @@ async fn run_bench_attempt(
   output : String,
   timeout_ms : Int32,
   previous : BenchProof?,
+  approved~ : Array[@scpi.Readiness] = [],
 ) -> BenchProof {
   guard !output.trim().is_empty() && !@fs.exists(output[:]) else {
     raise UsageError("expected a new bench evidence ZIP path: " + output)
@@ -183,7 +195,13 @@ async fn run_bench_attempt(
   let plan = @scpi.BenchPlan::parse(@utf8.decode(source[:], ignore_bom=true)[:])
   let bindings = plan.bind(@utf8.decode(layout[:], ignore_bom=true)[:])
   let samples = []
-  let captures = bench_capture_locked(plan, bindings, samples, timeout_ms)
+  let captures = bench_capture_locked(
+    plan,
+    bindings,
+    samples,
+    timeout_ms,
+    approved~,
+  )
   let report = plan.evaluate(captures)
   let writer = EvidenceWriter::new()
   let header = Json::object(
@@ -227,7 +245,16 @@ async fn run_bench_attempt(
     fast_store=true,
   )
   write_file_atomically(output, zip)
-  { plan, source, layout, report, number, parent, digest: sha256(zip[:]), }
+  {
+    plan,
+    source,
+    layout,
+    report,
+    number,
+    parent,
+    captures,
+    digest: sha256(zip[:]),
+  }
 }
 
 ///|
