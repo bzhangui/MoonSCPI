@@ -217,6 +217,13 @@ test "commissioning prefix across the public package boundary" {
   let result = p.readiness({exchanges:[{request:p.requests()[0],bytes:b"A,B,C,D\\n"}],failure:None})
   assert_true(result.failure is None)
 }
+
+///|
+test "series statistics from an external package" {
+  let stats = @scpi.series_statistics([20.0, 21.0, 22.0][:])
+  assert_eq(stats.stddev_mv, 1.0)
+  assert_eq(stats.drift_mv, 2.0)
+}
 """)
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
@@ -239,7 +246,9 @@ test "commissioning prefix across the public package boundary" {
             moonc = Path(compiler).with_name("moonc" + Path(compiler).suffix)
             mixed = json.loads((artifacts / "transport" / "summary.json").read_bytes())
             ready = json.loads((artifacts / "readiness" / "summary.json").read_bytes())
+            series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             delivery.update(
+                series_cases=series["cases"],
                 readiness_cases=ready["cases"],
                 mixed_rounds=mixed["normal"], mixed_cycles=sum(item["cycles"] for item in mixed["cycles"]),
                 mixed_faults=len(mixed["faults"]), mixed_serial=mixed["serial"],
@@ -273,6 +282,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "series.mbt", "series_test.mbt", "cmd/moonscpi/series.mbt",
+        "scripts/series_checks.py", "examples/series.json", "docs/series.md",
         "readiness.mbt", "readiness_test.mbt", "cmd/moonscpi/readiness.mbt",
         "scripts/readiness_checks.py", "examples/readiness.json", "docs/readiness.md",
         "native/moon.pkg", "native/wire.mbt", "native/serial.c", "endpoint.mbt",
