@@ -23,6 +23,8 @@ pub fn decode(Mode, BytesView) -> Response raise ScpiError
 
 pub fn instrument_list() -> @json.Json
 
+pub fn screen_windows(Int32, Int32) -> Array[ScreenWindow] raise ScpiError
+
 pub fn series_segments(Int32, Int32, ArrayView[Int32], blocked? : Bool) -> Array[Int32] raise ScpiError
 
 pub fn series_statistics(ArrayView[Double]) -> SeriesStats raise ScpiError
@@ -159,6 +161,14 @@ pub fn Endpoint::tcp(String, Int32) -> Self
 pub(all) struct Exchange {
   request : Request
   bytes : Bytes
+}
+
+pub struct IntervalCheck {
+  pair : ScreenReference
+  opening_delta_mv : Double
+  closing_delta_mv : Double
+  anchor_failed : Bool
+  hold : Bool
 }
 
 #derive(@debug.Debug)
@@ -300,6 +310,7 @@ pub struct ScreenLimits {
   max_peak_delta_mv : Double
   max_noise_increase_mv : Double
 }
+pub fn ScreenLimits::interval(Self, ArrayView[Double], ArrayView[Double], ArrayView[Double]) -> IntervalCheck raise ScpiError
 pub fn ScreenLimits::parse(@json.Json) -> Self raise ScpiError
 pub fn ScreenLimits::reference(Self, ArrayView[Double], ArrayView[Double]) -> ScreenReference raise ScpiError
 
@@ -315,6 +326,13 @@ pub struct ScreenReference {
   // private fields
 }
 pub fn ScreenReference::compare(Self, ArrayView[Double]) -> ScreenDelta raise ScpiError
+
+pub struct ScreenWindow {
+  opening : Int32
+  closing : Int32
+  first_sample : Int32
+  last_sample : Int32
+}
 
 pub struct SeriesPolicy {
   board : String
