@@ -238,6 +238,24 @@ test "compare an independent reference check with a suspect board" {
 }
 
 ///|
+test "a short final section closes on the final reference" {
+  let windows = @scpi.screen_windows(7, 2)
+  assert_eq(windows.length(), 4)
+  assert_eq(windows[3].first_sample, 7)
+  assert_eq(windows[3].closing, 11)
+}
+
+///|
+test "cumulative change is checked separately from the last step" {
+  let rule = @scpi.ScreenLimits::parse(Json::object(Map([
+    ("target_mv", Json(20)), ("max_bias_mv", Json(2)), ("max_shift_mv", Json(1)),
+    ("max_mean_delta_mv", Json(2)), ("max_peak_delta_mv", Json(3)), ("max_noise_increase_mv", Json(1)),
+  ])))
+  let check = rule.interval([20.0,20.0], [21.0,21.0], [22.0,22.0])
+  assert_true(check.hold && check.anchor_failed && !check.pair.shifted)
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -266,6 +284,7 @@ test "handover counts retain interrupted sessions" {
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                interval_cases=json.loads((artifacts / "interval" / "summary.json").read_bytes())["cases"],
                 screen_cases=json.loads((artifacts / "screen" / "summary.json").read_bytes())["cases"],
                 handover_cases=handover["cases"],
                 series_cases=series["cases"],
@@ -302,6 +321,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "interval.mbt", "interval_test.mbt", "cmd/moonscpi/interval.mbt",
+        "examples/interval.json", "docs/interval.md", "scripts/interval_checks.py",
         "screen.mbt", "screen_test.mbt", "cmd/moonscpi/screen.mbt",
         "scripts/screen_checks.py", "examples/screen.json", "docs/screen.md",
         "handover.mbt", "handover_test.mbt", "cmd/moonscpi/series_recovery.mbt",
