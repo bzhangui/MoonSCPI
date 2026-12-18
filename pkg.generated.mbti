@@ -283,6 +283,39 @@ pub(all) enum Response {
   Binary(Bytes)
 }
 
+pub struct ScreenDelta {
+  mean_mv : Double
+  mean_delta_mv : Double
+  peak_delta_mv : Double
+  peak_round : Int32
+  noise_increase_mv : Double
+  failed : Array[String]
+}
+
+pub struct ScreenLimits {
+  target_mv : Double
+  max_bias_mv : Double
+  max_shift_mv : Double
+  max_mean_delta_mv : Double
+  max_peak_delta_mv : Double
+  max_noise_increase_mv : Double
+}
+pub fn ScreenLimits::parse(@json.Json) -> Self raise ScpiError
+pub fn ScreenLimits::reference(Self, ArrayView[Double], ArrayView[Double]) -> ScreenReference raise ScpiError
+
+pub struct ScreenReference {
+  before_mv : Double
+  after_mv : Double
+  center_mv : Double
+  shift_mv : Double
+  noise_mv : Double
+  before_outside : Bool
+  after_outside : Bool
+  shifted : Bool
+  // private fields
+}
+pub fn ScreenReference::compare(Self, ArrayView[Double]) -> ScreenDelta raise ScpiError
+
 pub struct SeriesPolicy {
   board : String
   rounds : Int32
@@ -290,6 +323,7 @@ pub struct SeriesPolicy {
   // private fields
 }
 pub fn SeriesPolicy::judge(Self, Map[String, Array[Double]]) -> (Bool, @json.Json) raise ScpiError
+pub fn SeriesPolicy::same_conditions(Self, Self) -> Bool
 pub fn SeriesPolicy::same_run(Self, Self) -> Bool
 
 pub struct SeriesStats {
