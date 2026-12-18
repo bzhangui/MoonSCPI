@@ -1,8 +1,10 @@
 ///|
-const VERSION = "0.20.0"
+const VERSION = "0.21.0"
 
 ///|
 const HELP =
+  #|moonscpi screen-order PLAN
+  #|moonscpi screen-next ROOT PLAN PLAN_SHA256
   #|moonscpi screen-index ROOT PLAN NEW_INDEX
   #|moonscpi screen-run ROOT INDEX SHA256 NEW_DIR
   #|moonscpi screen-verify ROOT INDEX SHA256 RESULT_DIR
@@ -200,6 +202,8 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["screen-order", file] => screen_order(file)
+    ["screen-next", root, file, pin] => screen_next(root, file, pin)
     ["screen-index", root, plan, target] => screen_index(root, plan, target)
     ["screen-run", root, index, pin, result] =>
       screen_run(root, index, pin, result, false)

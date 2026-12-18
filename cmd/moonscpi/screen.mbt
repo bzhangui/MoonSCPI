@@ -2,17 +2,21 @@
 /// Slot names are generated here. A plan never supplies filesystem paths.
 struct ScreenPlan {
   boards : Array[String]
+  slots : Array[String]
+  windows : Array[@scpi.ScreenWindow]
   limits : Map[String, @scpi.ScreenLimits]
 }
 
 ///|
 fn screen_plan(value : Json) -> ScreenPlan raise {
-  let f = job_fields(
-    value,
-    ["format", "reference", "samples", "limits"],
-    "screen plan",
-  )
-  guard f["format"] == Json("moonscpi-screen-v1") &&
+  let segmented = value is Object(root) &&
+    root.get("format") == Some(Json("moonscpi-screen-v2"))
+  let fields = ["format", "reference", "samples", "limits"]
+  if segmented {
+    fields.push("every")
+  }
+  let f = job_fields(value, fields, "screen plan")
+  guard (segmented || f["format"] == Json("moonscpi-screen-v1")) &&
     f["samples"] is Array(samples) &&
     samples.length() > 0 &&
     samples.length() <= 32 &&
@@ -53,17 +57,57 @@ fn screen_plan(value : Json) -> ScreenPlan raise {
   for name, row in rows {
     limits[name] = @scpi.ScreenLimits::parse(row)
   }
-  { boards, limits, }
+  let every = if segmented {
+    guard f["every"] is Number(n, repr=_) &&
+      n >= 1 &&
+      n <= 32 &&
+      n.to_int().to_double() == n else {
+      raise UsageError("invalid screen cadence")
+    }
+    n.to_int()
+  } else {
+    samples.length()
+  }
+  let schedule = @scpi.screen_windows(samples.length(), every)
+  let slots = ["before"]
+  let order = [reference]
+  for w in schedule {
+    for n in w.first_sample..<(w.last_sample + 1) {
+      slots.push("sample-" + n.to_string())
+      order.push(boards[n])
+    }
+    slots.push(
+      if w.last_sample == samples.length() {
+        "after"
+      } else {
+        "check-" + w.last_sample.to_string()
+      },
+    )
+    order.push(reference)
+  }
+  {
+    boards: order,
+    slots,
+    limits,
+    windows: if segmented {
+      schedule
+    } else {
+      []
+    },
+  }
 }
 
 ///|
 fn ScreenPlan::slot(self : ScreenPlan, i : Int32) -> String {
-  if i == 0 {
-    "before"
-  } else if i == self.boards.length() - 1 {
-    "after"
+  self.slots[i]
+}
+
+///|
+fn ScreenPlan::index_format(self : ScreenPlan) -> String {
+  if self.windows.is_empty() {
+    "moonscpi-screen-index-v1"
   } else {
-    "sample-" + i.to_string()
+    "moonscpi-screen-index-v2"
   }
 }
 
@@ -72,6 +116,7 @@ fn ScreenPlan::slot(self : ScreenPlan, i : Int32) -> String {
 async fn screen_index(root : String, file : String, target : String) -> Int32 {
   let value = @json.parse(read_text(file, 65536)[:], reject_duplicate_keys=true)
   let plan = screen_plan(value)
+  plan.check_slots(root)
   let pins = Map([])
   for i, board in plan.boards {
     let slot = plan.slot(i)
@@ -89,7 +134,7 @@ async fn screen_index(root : String, file : String, target : String) -> Int32 {
   }
   let index = Json::object(
     Map([
-      ("format", Json("moonscpi-screen-index-v1")),
+      ("format", Json(plan.index_format())),
       ("plan", value),
       ("reports", Json::object(pins)),
     ]),
@@ -117,14 +162,18 @@ async fn ScreenPlan::replay(
   self : ScreenPlan,
   root : String,
   pins : Map[String, Json],
+  partial~ : Bool = false,
 ) -> Array[ScreenInput] {
-  guard pins.length() == self.boards.length() else {
+  guard partial || pins.length() == self.boards.length() else {
     raise UsageError("screen report count mismatch")
   }
   let inputs : Array[ScreenInput] = []
   let mut last = 0.0
   for i, board in self.boards {
     let slot = self.slot(i)
+    if partial && i == pins.length() {
+      break
+    }
     let digest = job_text(pins, slot, "screen reports")
     guard !inputs.any(input => input.digest == digest) else {
       raise UsageError("reused series report in " + slot)
@@ -163,14 +212,18 @@ async fn ScreenPlan::replay(
 ///|
 fn ScreenPlan::evaluate(
   self : ScreenPlan,
-  inputs : Array[ScreenInput],
+  inputs : ArrayView[ScreenInput],
   pin : String,
-) -> (Int32, Json, Bytes) raise {
+  csv : StringBuilder,
+  counts : Map[String, Int32],
+  start~ : Int32 = 0,
+  block~ : Bool = false,
+) -> (Int32, Json) raise {
   let a = inputs[0]
   let b = inputs[inputs.length() - 1]
   let refs = Map([])
   let checks = []
-  let mut hold = a.status != 0 || b.status != 0
+  let mut hold = block || a.status != 0 || b.status != 0
   for name, rule in self.limits {
     let r = rule.reference(a.series.values[name][:], b.series.values[name][:])
     refs[name] = r
@@ -193,12 +246,12 @@ fn ScreenPlan::evaluate(
   }
   let rows = []
   let mut status = if hold { 1 } else { 0 }
-  let counts = Map([])
   let flagged = []
-  let csv = StringBuilder()
-  csv.write_string(
-    "slot,board,attempt,series_status,decision,metric,mean_mv,mean_delta_mv,peak_delta_mv,peak_round,noise_increase_mv,failed\n",
-  )
+  if start == 0 {
+    csv.write_string(
+      "slot,board,attempt,series_status,decision,metric,mean_mv,mean_delta_mv,peak_delta_mv,peak_round,noise_increase_mv,failed\n",
+    )
+  }
   for i in 1..<(inputs.length() - 1) {
     let item = inputs[i]
     let board = item.series.policy.board
@@ -253,7 +306,7 @@ fn ScreenPlan::evaluate(
     for row in lines {
       csv.write_string(
         [
-          self.slot(i),
+          self.slot(start + i),
           board,
           attempt.to_string(),
           item.status.to_string(),
@@ -266,7 +319,7 @@ fn ScreenPlan::evaluate(
     rows.push(
       Json::object(
         Map([
-          ("slot", Json(self.slot(i))),
+          ("slot", Json(self.slot(start + i))),
           ("board", Json(board)),
           ("attempt", Json(attempt)),
           ("series_status", Json(item.status)),
@@ -291,7 +344,7 @@ fn ScreenPlan::evaluate(
       ("review_boards", Json::array(flagged.map(s => Json(s)))),
     ]),
   )
-  (status, report, @utf8.encode(csv.to_string()[:]))
+  (status, report)
 }
 
 ///|
@@ -311,23 +364,36 @@ async fn screen_run(
     ["format", "plan", "reports"],
     "screen index",
   )
-  guard f["format"] == Json("moonscpi-screen-index-v1") &&
-    f["reports"] is Object(pins) else {
+  let plan = screen_plan(f["plan"])
+  guard f["format"] == Json(plan.index_format()) && f["reports"] is Object(pins) else {
     raise UsageError("invalid screen index")
   }
-  let plan = screen_plan(f["plan"])
+  plan.check_slots(root)
   let inputs = plan.replay(root, pins)
-  let (status, report, csv) = plan.evaluate(inputs, pin)
+  let samples = StringBuilder()
+  let retest = StringBuilder()
+  let segmented = !plan.windows.is_empty()
+  let (status, report) = if segmented {
+    plan.sections(inputs, pin, samples, retest)
+  } else {
+    plan.evaluate(inputs[:], pin, samples, Map([]))
+  }
+  let csv = @utf8.encode(samples.to_string()[:])
+  let todo = @utf8.encode(retest.to_string()[:])
   let raw = json_bytes(report)
   if verify {
     guard read_bytes(target + "/report.json", 16777216) == raw &&
-      read_bytes(target + "/samples.csv", 16777216) == csv else {
+      read_bytes(target + "/samples.csv", 16777216) == csv &&
+      (!segmented || read_bytes(target + "/retest.csv", 16777216) == todo) else {
       raise UsageError("recomputed screen output mismatch")
     }
   } else {
     let dir = new_output_directory(target)
     defer dir.close()
     write_file_atomically(target + "/samples.csv", csv)
+    if segmented {
+      write_file_atomically(target + "/retest.csv", todo)
+    }
     write_file_atomically(target + "/report.json", raw)
   }
   line(report.stringify())
