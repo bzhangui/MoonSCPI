@@ -55,7 +55,7 @@ def main():
             f'name = "smoke/consumer"\nimport {{ "bzhangui/moonscpi@{version}", }}\n',
             encoding="utf-8",
         )
-        (consumer / "moon.pkg").write_text('import { "bzhangui/moonscpi" @scpi, "moonbitlang/core/json", }\n', encoding="utf-8")
+        (consumer / "moon.pkg").write_text('import { "bzhangui/moonscpi" @scpi, }\n', encoding="utf-8")
         (consumer / "consumer.mbt").write_text('''///|
 pub fn decodes_voltage() -> Bool raise @scpi.ScpiError {
   @scpi.decode(Text, b"4.98\\n"[:]) is Line("4.98")
@@ -227,11 +227,12 @@ test "series statistics from an external package" {
 
 ///|
 test "compare an independent reference check with a suspect board" {
-  let rule = @scpi.ScreenLimits::parse(@json.parse(
-    #|{"target_mv":20,"max_bias_mv":2,"max_shift_mv":1,"max_mean_delta_mv":2,"max_peak_delta_mv":3,"max_noise_increase_mv":1}
-  ))
-  let ref = rule.reference([20.0,20.0],[20.0,20.0])
-  let delta = ref.compare([16.0,16.0])
+  let rule = @scpi.ScreenLimits::parse(Json::object(Map([
+    ("target_mv", Json(20)), ("max_bias_mv", Json(2)), ("max_shift_mv", Json(1)),
+    ("max_mean_delta_mv", Json(2)), ("max_peak_delta_mv", Json(3)), ("max_noise_increase_mv", Json(1)),
+  ])))
+  let reference = rule.reference([20.0,20.0],[20.0,20.0])
+  let delta = reference.compare([16.0,16.0])
   assert_eq(delta.failed, ["mean","peak"])
   assert_eq(delta.peak_delta_mv, -4.0)
 }
