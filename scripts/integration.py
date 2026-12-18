@@ -25,6 +25,7 @@ from transport_checks import check_transport
 from readiness_checks import check_ready
 from series_checks import check_series
 from handover_checks import check_handover
+from screen_checks import check_screen
 from matrix_checks import check_matrix_work_order
 from team_checks import check_team_workflow, instrument
 
@@ -1527,6 +1528,8 @@ def main():
         check_configuration_work_order(binary, args.artifacts, root, version)
         check_multi_bench(binary, args.artifacts, root, version)
         check_matrix_work_order(binary, args.artifacts, root, call, fixture)
+        check_screen(binary, root / "screen")
+        shutil.copytree(root / "screen", args.artifacts / "screen", dirs_exist_ok=True)
         check_handover(binary, root / "handover")
         shutil.copytree(root / "handover", args.artifacts / "handover", dirs_exist_ok=True)
         check_series(binary, root / "series")

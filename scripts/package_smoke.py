@@ -55,7 +55,7 @@ def main():
             f'name = "smoke/consumer"\nimport {{ "bzhangui/moonscpi@{version}", }}\n',
             encoding="utf-8",
         )
-        (consumer / "moon.pkg").write_text('import { "bzhangui/moonscpi" @scpi, }\n', encoding="utf-8")
+        (consumer / "moon.pkg").write_text('import { "bzhangui/moonscpi" @scpi, "moonbitlang/core/json", }\n', encoding="utf-8")
         (consumer / "consumer.mbt").write_text('''///|
 pub fn decodes_voltage() -> Bool raise @scpi.ScpiError {
   @scpi.decode(Text, b"4.98\\n"[:]) is Line("4.98")
@@ -226,6 +226,17 @@ test "series statistics from an external package" {
 }
 
 ///|
+test "compare an independent reference check with a suspect board" {
+  let rule = @scpi.ScreenLimits::parse(@json.parse(
+    #|{"target_mv":20,"max_bias_mv":2,"max_shift_mv":1,"max_mean_delta_mv":2,"max_peak_delta_mv":3,"max_noise_increase_mv":1}
+  ))
+  let ref = rule.reference([20.0,20.0],[20.0,20.0])
+  let delta = ref.compare([16.0,16.0])
+  assert_eq(delta.failed, ["mean","peak"])
+  assert_eq(delta.peak_delta_mv, -4.0)
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -254,6 +265,7 @@ test "handover counts retain interrupted sessions" {
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                screen_cases=json.loads((artifacts / "screen" / "summary.json").read_bytes())["cases"],
                 handover_cases=handover["cases"],
                 series_cases=series["cases"],
                 readiness_cases=ready["cases"],
@@ -289,6 +301,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "screen.mbt", "screen_test.mbt", "cmd/moonscpi/screen.mbt",
+        "scripts/screen_checks.py", "examples/screen.json", "docs/screen.md",
         "handover.mbt", "handover_test.mbt", "cmd/moonscpi/series_recovery.mbt",
         "scripts/handover_checks.py", "docs/handover.md",
         "series.mbt", "series_test.mbt", "cmd/moonscpi/series.mbt",
