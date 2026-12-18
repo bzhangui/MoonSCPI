@@ -153,11 +153,10 @@ async fn series_run(
 }
 
 ///|
-async fn series_verify(
+async fn verified_series(
   folder : String,
   pin : String,
-  rejudge : String?,
-) -> Int32 {
+) -> (SeriesRun, Int32, Json) {
   let raw = read_bytes(folder + "/report.json", 16777216)
   guard sha256(raw[:]) == pin else {
     raise UsageError("series SHA-256 mismatch")
@@ -169,6 +168,16 @@ async fn series_verify(
   guard json_bytes(report) == raw else {
     raise UsageError("recomputed series report mismatch")
   }
+  (series, status, report)
+}
+
+///|
+async fn series_verify(
+  folder : String,
+  pin : String,
+  rejudge : String?,
+) -> Int32 {
+  let (series, status, report) = verified_series(folder, pin)
   if rejudge is Some(path) {
     guard !series.blocked else {
       raise UsageError("incomplete series cannot be rejudged")

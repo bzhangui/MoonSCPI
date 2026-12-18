@@ -79,6 +79,10 @@ type RunArchive
 
 type RunOptions
 
+type ScreenInput
+
+type ScreenPlan
+
 type SeriesRun
 
 type SeriesWork

@@ -1,8 +1,11 @@
 ///|
-const VERSION = "0.19.0"
+const VERSION = "0.20.0"
 
 ///|
 const HELP =
+  #|moonscpi screen-index ROOT PLAN NEW_INDEX
+  #|moonscpi screen-run ROOT INDEX SHA256 NEW_DIR
+  #|moonscpi screen-verify ROOT INDEX SHA256 RESULT_DIR
   #|moonscpi series-init READY SHA256 RULES NEW_DIR
   #|moonscpi series-status DIR [CHECKPOINT]
   #|moonscpi series-resume DIR CHECKPOINT --confirm BOARD [--rounds N] [--timeout-ms N]
@@ -197,6 +200,11 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["screen-index", root, plan, target] => screen_index(root, plan, target)
+    ["screen-run", root, index, pin, result] =>
+      screen_run(root, index, pin, result, false)
+    ["screen-verify", root, index, pin, result] =>
+      screen_run(root, index, pin, result, true)
     ["series-init", file, pin, rules, folder] =>
       series_run(file, pin, rules, folder, 3000, init=true)
     ["series-status", folder] => series_status(folder, None)
