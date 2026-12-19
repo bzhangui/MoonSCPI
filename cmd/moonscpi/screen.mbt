@@ -75,25 +75,10 @@ fn screen_plan(value : Json) -> ScreenPlan raise {
     samples.length()
   }
   let schedule = @scpi.screen_windows(samples.length(), every)
-  let slots = ["before"]
-  let order = [reference]
-  for w in schedule {
-    for n in w.first_sample..<(w.last_sample + 1) {
-      slots.push("sample-" + n.to_string())
-      order.push(boards[n])
-    }
-    slots.push(
-      if w.last_sample == samples.length() {
-        "after"
-      } else {
-        "check-" + w.last_sample.to_string()
-      },
-    )
-    order.push(reference)
-  }
+  let order = @scpi.lot_order(reference, boards[1:boards.length() - 1], every)
   {
-    boards: order,
-    slots,
+    boards: order.map(x => x.board),
+    slots: order.map(x => x.slot),
     limits,
     windows: if segmented {
       schedule
