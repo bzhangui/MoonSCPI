@@ -256,6 +256,20 @@ test "cumulative change is checked separately from the last step" {
 }
 
 ///|
+test "a repeat does not erase prior review and hold findings" {
+  let tasks = @scpi.retest_queue(["B","A","B","A"], ["REVIEW","HOLD","HOLD","PASS"])
+  assert_eq(tasks.length(), 2)
+  assert_eq(tasks[0].held_slots,[3])
+  assert_eq(tasks[0].outcome("PASS"), "PASS_AFTER_REVIEW")
+  assert_eq(tasks[1].outcome("REVIEW"), "NEW_REVIEW")
+}
+
+///|
+test "empty queue for a clean lot" {
+  assert_true(@scpi.retest_queue(["A"], ["PASS"]).is_empty())
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -284,6 +298,7 @@ test "handover counts retain interrupted sessions" {
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
                 interval_cases=json.loads((artifacts / "interval" / "summary.json").read_bytes())["cases"],
                 screen_cases=json.loads((artifacts / "screen" / "summary.json").read_bytes())["cases"],
                 handover_cases=handover["cases"],
@@ -321,6 +336,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "followup.mbt", "followup_test.mbt", "cmd/moonscpi/followup.mbt",
+        "examples/followup.json", "docs/followup.md", "scripts/followup_checks.py",
         "interval.mbt", "interval_test.mbt", "cmd/moonscpi/interval.mbt",
         "examples/interval.json", "docs/interval.md", "scripts/interval_checks.py",
         "screen.mbt", "screen_test.mbt", "cmd/moonscpi/screen.mbt",

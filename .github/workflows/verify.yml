@@ -107,6 +107,7 @@ jobs:
             _build/demo/handover
             _build/demo/screen
             _build/demo/interval
+            _build/demo/followup
             _build/source-delivery.json
           if-no-files-found: error
           retention-days: 30

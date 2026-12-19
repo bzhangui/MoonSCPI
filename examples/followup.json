@@ -1,0 +1,30 @@
+{
+  "format": "moonscpi-screen-v2",
+  "reference": "REF-01",
+  "samples": [
+    "DUT-A",
+    "DUT-B",
+    "DUT-C",
+    "DUT-D",
+    "DUT-B"
+  ],
+  "limits": {
+    "drop": {
+      "target_mv": 20,
+      "max_bias_mv": 2,
+      "max_shift_mv": 1,
+      "max_mean_delta_mv": 2,
+      "max_peak_delta_mv": 3,
+      "max_noise_increase_mv": 1
+    },
+    "ripple": {
+      "target_mv": 30,
+      "max_bias_mv": 5,
+      "max_shift_mv": 2,
+      "max_mean_delta_mv": 5,
+      "max_peak_delta_mv": 8,
+      "max_noise_increase_mv": 2
+    }
+  },
+  "every": 1
+}

@@ -55,7 +55,7 @@ def main():
         ROOT / "LICENSE", ROOT / "README.md", ROOT / "moon.mod",
         ROOT / "scripts" / "integration.py", ROOT / "scripts" / "team_checks.py",
         ROOT / "scripts" / "handover_checks.py", ROOT / "scripts" / "screen_checks.py",
-        ROOT / "scripts" / "interval_checks.py",
+        ROOT / "scripts" / "interval_checks.py", ROOT / "scripts" / "followup_checks.py",
         ROOT / "scripts" / "readiness_checks.py", ROOT / "scripts" / "series_checks.py",
         ROOT / "scripts" / "transport_checks.py", ROOT / "scripts" / "visa_bridge.py",
         ROOT / "scripts" / "matrix_checks.py", ROOT / "scripts" / "quality_checks.py",
