@@ -39,6 +39,12 @@ test "series limits compare exact thresholds and require complete metrics" {
   let rules =
     #|{"format":"moonscpi-series-v1","board":"B","rounds":3,"interval_ms":0,"limits":{"drop":{"max_span_mv":2,"max_abs_drift_mv":2,"max_stddev_mv":1}}}
   let policy = @moonscpi.BenchPlan::parse(plan).series_policy(rules)
+  let exported = policy.rules_for("Board-A")
+  let copy = @moonscpi.BenchPlan::parse(plan).series_policy(
+    exported.stringify()[:],
+  )
+  assert_true(copy.same_conditions(policy))
+  assert_eq(copy.board, "Board-A")
   assert_true(policy.judge(Map([("drop", [1.0, 2.0, 3.0])])).0)
   assert_false(policy.judge(Map([("drop", [1.0, 3.0, 1.0])])).0)
   let result = Ok(policy.judge(Map([("drop", [1.0, 2.0])]))) catch {

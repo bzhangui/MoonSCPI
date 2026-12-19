@@ -23,6 +23,8 @@ pub fn decode(Mode, BytesView) -> Response raise ScpiError
 
 pub fn instrument_list() -> @json.Json
 
+pub fn retest_queue(ArrayView[String], ArrayView[String]) -> Array[RetestTask] raise ScpiError
+
 pub fn screen_windows(Int32, Int32) -> Array[ScreenWindow] raise ScpiError
 
 pub fn series_segments(Int32, Int32, ArrayView[Int32], blocked? : Bool) -> Array[Int32] raise ScpiError
@@ -293,6 +295,13 @@ pub(all) enum Response {
   Binary(Bytes)
 }
 
+pub struct RetestTask {
+  board : String
+  held_slots : Array[Int32]
+  review_slots : Array[Int32]
+}
+pub fn RetestTask::outcome(Self, String) -> String raise ScpiError
+
 pub struct ScreenDelta {
   mean_mv : Double
   mean_delta_mv : Double
@@ -341,6 +350,7 @@ pub struct SeriesPolicy {
   // private fields
 }
 pub fn SeriesPolicy::judge(Self, Map[String, Array[Double]]) -> (Bool, @json.Json) raise ScpiError
+pub fn SeriesPolicy::rules_for(Self, String) -> @json.Json raise ScpiError
 pub fn SeriesPolicy::same_conditions(Self, Self) -> Bool
 pub fn SeriesPolicy::same_run(Self, Self) -> Bool
 
