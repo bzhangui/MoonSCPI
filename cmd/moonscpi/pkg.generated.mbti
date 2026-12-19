@@ -75,6 +75,8 @@ type MatrixRun
 
 type ReadyProof
 
+type RetestLot
+
 type RunArchive
 
 type RunOptions

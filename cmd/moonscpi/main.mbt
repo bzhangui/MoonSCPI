@@ -1,8 +1,12 @@
 ///|
-const VERSION = "0.21.0"
+const VERSION = "0.22.0"
 
 ///|
 const HELP =
+  #|moonscpi retest-plan ROOT INDEX PIN NEW_KIT
+  #|moonscpi retest-check ROOT INDEX PIN KIT READY READY_PIN
+  #|moonscpi retest-compare ROOT INDEX PIN NEXT_ROOT NEXT_INDEX NEXT_PIN NEW_DIR
+  #|moonscpi retest-verify ROOT INDEX PIN NEXT_ROOT NEXT_INDEX NEXT_PIN RESULT_DIR
   #|moonscpi screen-order PLAN
   #|moonscpi screen-next ROOT PLAN PLAN_SHA256
   #|moonscpi screen-index ROOT PLAN NEW_INDEX
@@ -202,6 +206,14 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["retest-plan", root, index, pin, kit] =>
+      retest_plan(root, index, pin, kit, None)
+    ["retest-check", root, index, pin, kit, ready, approved] =>
+      retest_plan(root, index, pin, kit, Some((ready, approved)))
+    ["retest-compare", root, index, pin, folder, file, digest, target] =>
+      retest_compare(root, index, pin, folder, file, digest, target, false)
+    ["retest-verify", root, index, pin, folder, file, digest, target] =>
+      retest_compare(root, index, pin, folder, file, digest, target, true)
     ["screen-order", file] => screen_order(file)
     ["screen-next", root, file, pin] => screen_next(root, file, pin)
     ["screen-index", root, plan, target] => screen_index(root, plan, target)

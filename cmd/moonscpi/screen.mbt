@@ -14,6 +14,12 @@ fn screen_plan(value : Json) -> ScreenPlan raise {
   let fields = ["format", "reference", "samples", "limits"]
   if segmented {
     fields.push("every")
+    if value is Object(items) && items.contains("retest_of") {
+      guard items["retest_of"] is String(parent) && valid_sha256(parent) else {
+        raise UsageError("invalid retest source digest")
+      }
+      fields.push("retest_of")
+    }
   }
   let f = job_fields(value, fields, "screen plan")
   guard (segmented || f["format"] == Json("moonscpi-screen-v1")) &&
@@ -348,13 +354,11 @@ fn ScreenPlan::evaluate(
 }
 
 ///|
-async fn screen_run(
+async fn replay_screen(
   root : String,
   index : String,
   pin : String,
-  target : String,
-  verify : Bool,
-) -> Int32 {
+) -> (Json, ScreenPlan, Array[ScreenInput]) {
   let bytes = read_bytes(index, 131072)
   guard sha256(bytes[:]) == pin else {
     raise UsageError("screen index SHA-256 mismatch")
@@ -369,7 +373,18 @@ async fn screen_run(
     raise UsageError("invalid screen index")
   }
   plan.check_slots(root)
-  let inputs = plan.replay(root, pins)
+  (f["plan"], plan, plan.replay(root, pins))
+}
+
+///|
+async fn screen_run(
+  root : String,
+  index : String,
+  pin : String,
+  target : String,
+  verify : Bool,
+) -> Int32 {
+  let (_, plan, inputs) = replay_screen(root, index, pin)
   let samples = StringBuilder()
   let retest = StringBuilder()
   let segmented = !plan.windows.is_empty()
