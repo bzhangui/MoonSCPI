@@ -163,6 +163,7 @@ async fn SeriesWork::advance(
   self : SeriesWork,
   count : Int32,
   timeout : Int32,
+  quiet~ : Bool = false,
 ) -> Int32 {
   let s = self.series
   let start = self.digests.length()
@@ -184,7 +185,9 @@ async fn SeriesWork::advance(
       }
     }
     if i - start >= count || @fs.exists((self.folder + "/PAUSE")[:]) {
-      line(self.progress(true).stringify())
+      if !quiet {
+        line(self.progress(true).stringify())
+      }
       return 3
     }
     if i == start {
@@ -219,7 +222,9 @@ async fn SeriesWork::advance(
   let raw = json_bytes(report)
   preserve_partial(report_path, session)
   write_file_atomically(report_path, raw)
-  line(series_output(sha256(raw[:]), report))
+  if !quiet {
+    line(series_output(sha256(raw[:]), report))
+  }
   status
 }
 

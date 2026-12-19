@@ -25,7 +25,7 @@ pub fn instrument_list() -> @json.Json
 
 pub fn lot_order(String, ArrayView[String], Int32) -> Array[LotSlot] raise ScpiError
 
-pub fn lot_progress(Int32, Int32, Int32, Int32?, stopped? : Bool) -> LotProgress raise ScpiError
+pub fn lot_progress(Int32, Int32, Int32, Int32?, stopped? : Bool, blocked? : Bool) -> LotProgress raise ScpiError
 
 pub fn retest_queue(ArrayView[String], ArrayView[String]) -> Array[RetestTask] raise ScpiError
 

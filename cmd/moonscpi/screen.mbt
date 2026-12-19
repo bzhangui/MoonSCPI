@@ -1,6 +1,7 @@
 ///|
 /// Slot names are generated here. A plan never supplies filesystem paths.
 struct ScreenPlan {
+  order : Array[@scpi.LotSlot]
   boards : Array[String]
   slots : Array[String]
   windows : Array[@scpi.ScreenWindow]
@@ -77,6 +78,7 @@ fn screen_plan(value : Json) -> ScreenPlan raise {
   let schedule = @scpi.screen_windows(samples.length(), every)
   let order = @scpi.lot_order(reference, boards[1:boards.length() - 1], every)
   {
+    order,
     boards: order.map(x => x.board),
     slots: order.map(x => x.slot),
     limits,

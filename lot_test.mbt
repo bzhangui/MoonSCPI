@@ -91,3 +91,15 @@ test "invalid slot counts and impossible progress fail closed" {
     assert_true(bad is Err(_))
   }
 }
+
+///|
+test "an interrupted blocked series must only finalize without a new round" {
+  let p = @moonscpi.lot_progress(3, 5, 1, Some(1), blocked=true)
+  assert_eq(p.action, "FINALIZE")
+  assert_eq(p.archived_rounds, 6)
+  assert_eq(p.next_round, None)
+  let bad = Ok(@moonscpi.lot_progress(3, 5, 1, Some(0), blocked=true)) catch {
+    e => Err(e)
+  }
+  assert_true(bad is Err(_))
+}

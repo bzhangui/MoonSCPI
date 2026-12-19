@@ -228,14 +228,7 @@ async fn screen_next(root : String, file : String, pin : String) -> Int32 {
       stop = stop || rule.reference(xs[:], xs[:]).before_outside
     }
   }
-  let pending = []
-  for w in plan.windows {
-    if w.opening < n && w.closing >= n {
-      for i in (w.opening + 1)..<n {
-        pending.push(Json(plan.slot(i)))
-      }
-    }
-  }
+  let pending = plan.pending_slots(n)
   let done = n == plan.slots.length()
   let action = if stop { "STOP" } else if done { "INDEX" } else { "COLLECT" }
   line(
@@ -271,4 +264,17 @@ async fn ScreenPlan::check_slots(self : ScreenPlan, root : String) -> Unit {
       raise UsageError("unexpected screening slot " + name)
     }
   }
+}
+
+///|
+fn ScreenPlan::pending_slots(plan : ScreenPlan, n : Int32) -> Array[Json] {
+  let pending = []
+  for w in plan.windows {
+    if w.opening < n && w.closing >= n {
+      for i in (w.opening + 1)..<n {
+        pending.push(Json(plan.slot(i)))
+      }
+    }
+  }
+  pending
 }

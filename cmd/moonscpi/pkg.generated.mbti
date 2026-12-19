@@ -71,6 +71,10 @@ type JobReport
 
 type JobRow
 
+type LotSetup
+
+type LotState
+
 type MatrixRun
 
 type ReadyProof

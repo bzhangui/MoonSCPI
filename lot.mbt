@@ -70,6 +70,7 @@ pub fn lot_progress(
   completed : Int32,
   partial : Int32?,
   stopped~ : Bool = false,
+  blocked~ : Bool = false,
 ) -> LotProgress raise ScpiError {
   guard slots >= 3 &&
     slots <= 65 &&
@@ -82,13 +83,16 @@ pub fn lot_progress(
   if partial is Some(n) && (completed == slots || n < 0 || n > rounds) {
     raise PlanError("invalid partial lot series")
   }
+  guard !blocked || partial.unwrap_or(0) > 0 else {
+    raise PlanError("blocked series must have a failure archive")
+  }
   let planned = slots * rounds
   let archived = completed * rounds + partial.unwrap_or(0)
   let action = if stopped {
     "STOP"
   } else if completed == slots {
     "FINISH"
-  } else if partial == Some(rounds) {
+  } else if blocked || partial == Some(rounds) {
     "FINALIZE"
   } else if partial is Some(_) {
     "RESUME"

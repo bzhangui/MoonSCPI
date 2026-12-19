@@ -1,8 +1,14 @@
 ///|
-const VERSION = "0.22.0"
+const VERSION = "0.23.0"
 
 ///|
 const HELP =
+  #|moonscpi lot-init READY READY_PIN PLAN PLAN_PIN TEMPLATE TEMPLATE_PIN NEW_DIR
+  #|moonscpi lot-retest ROOT INDEX PIN READY READY_PIN NEW_DIR
+  #|moonscpi lot-status DIR [CHECKPOINT]
+  #|moonscpi lot-step DIR CHECKPOINT --confirm SLOT BOARD [--rounds N] [--timeout-ms N]
+  #|moonscpi lot-finish DIR CHECKPOINT NEW_DIR
+  #|moonscpi lot-verify DIR CHECKPOINT RESULT_DIR
   #|moonscpi retest-plan ROOT INDEX PIN NEW_KIT
   #|moonscpi retest-check ROOT INDEX PIN KIT READY READY_PIN
   #|moonscpi retest-compare ROOT INDEX PIN NEXT_ROOT NEXT_INDEX NEXT_PIN NEW_DIR
@@ -196,6 +202,15 @@ async fn load_plan(path : String) -> @scpi.Plan {
 }
 
 ///|
+fn series_options(flags : ArrayView[String]) -> (Int32, Int32) raise UsageError {
+  match flags {
+    ["--rounds", n, .. rest] =>
+      (number(n, "rounds", 128), run_options(rest, false).timeout_ms)
+    _ => (128, run_options(flags, false).timeout_ms)
+  }
+}
+
+///|
 async fn run(args : ArrayView[String]) -> Int32 {
   match args {
     [] | ["--help"] => {
@@ -206,6 +221,24 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["lot-init", ready, approved, plan, digest, rules, pin, root] =>
+      create_lot(
+        root,
+        pinned_lot_file(ready, approved, 8388608),
+        pinned_lot_file(plan, digest, 65536),
+        pinned_lot_file(rules, pin, 65536),
+        0.0,
+      )
+    ["lot-retest", root, index, pin, ready, approved, target] =>
+      lot_retest(root, index, pin, ready, approved, target)
+    ["lot-status", root] => lot_status(root, None)
+    ["lot-status", root, pin] => lot_status(root, Some(pin))
+    ["lot-step", root, pin, "--confirm", slot, board, .. flags] => {
+      let (count, timeout) = series_options(flags)
+      lot_step(root, pin, slot, board, count, timeout)
+    }
+    ["lot-finish", root, pin, target] => lot_finish(root, pin, target, false)
+    ["lot-verify", root, pin, target] => lot_finish(root, pin, target, true)
     ["retest-plan", root, index, pin, kit] =>
       retest_plan(root, index, pin, kit, None)
     ["retest-check", root, index, pin, kit, ready, approved] =>
@@ -226,11 +259,7 @@ async fn run(args : ArrayView[String]) -> Int32 {
     ["series-status", folder] => series_status(folder, None)
     ["series-status", folder, pin] => series_status(folder, Some(pin))
     ["series-resume", folder, pin, "--confirm", board, .. flags] => {
-      let (count, timeout) = match flags {
-        ["--rounds", n, .. rest] =>
-          (number(n, "rounds", 128), run_options(rest, false).timeout_ms)
-        _ => (128, run_options(flags, false).timeout_ms)
-      }
+      let (count, timeout) = series_options(flags)
       series_resume(folder, pin, board, count, timeout)
     }
     ["series-run", file, pin, rules, folder, .. flags] =>
