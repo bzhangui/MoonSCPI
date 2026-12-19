@@ -270,6 +270,24 @@ test "empty queue for a clean lot" {
 }
 
 ///|
+test "lot confirmation includes position for repeated boards" {
+  let order = @scpi.lot_order("G", ["A","B","A"], 2)
+  assert_eq(order.length(),6)
+  order[4].confirm("sample-3","A")
+  let wrong = Ok(order[4].confirm("sample-1","A")) catch {e => Err(e)}
+  assert_true(wrong is Err(_))
+}
+
+///|
+test "lot distinguishes recovery and bench stop" {
+  let active = @scpi.lot_progress(6,3,1,Some(2))
+  assert_eq(active.next_round,Some(3))
+  assert_eq(active.remaining_rounds,13)
+  assert_eq(@scpi.lot_progress(6,3,1,Some(2),blocked=true).action, "FINALIZE")
+  assert_eq(@scpi.lot_progress(6,3,6,None,stopped=true).action, "STOP")
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -298,6 +316,7 @@ test "handover counts retain interrupted sessions" {
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                lot_cases=json.loads((artifacts / "lot" / "summary.json").read_bytes())["cases"],
                 followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
                 interval_cases=json.loads((artifacts / "interval" / "summary.json").read_bytes())["cases"],
                 screen_cases=json.loads((artifacts / "screen" / "summary.json").read_bytes())["cases"],
@@ -336,6 +355,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "lot.mbt", "lot_test.mbt", "cmd/moonscpi/lot.mbt", "cmd/moonscpi/lot_capture.mbt",
+        "examples/lot.json", "docs/lot.md", "scripts/lot_checks.py",
         "followup.mbt", "followup_test.mbt", "cmd/moonscpi/followup.mbt",
         "examples/followup.json", "docs/followup.md", "scripts/followup_checks.py",
         "interval.mbt", "interval_test.mbt", "cmd/moonscpi/interval.mbt",

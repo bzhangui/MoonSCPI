@@ -25,7 +25,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.22.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.23.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -148,6 +148,16 @@ v0.14.0 的批次工单按板卡、硬件版本、工况和轮次登记采集点
 v0.15.0 提供多工位并行调度、稳定窗口、失败点复测、首次通过率和间歇故障分析。离线报告可按型号、硬件修订和测量方法比较不同序列号的批次。可靠性采集单独按段保存原始响应，可恢复和复算。
 
 运行上面的集成测试后，打开 `_build/demo/quality/trend/report.html` 查看三批对比。测试使用两套本机 TCP 台架，每套包含电源、万用表、示波器与电子负载。六块仿真板、三档工况、每档五轮共 90 个采集点。另有 1,000 次独立 TCP 采集，按虚拟时间覆盖一天。[调度、报告与可靠性指南](docs/quality.md)
+
+## 按工单逐次确认换板
+
+v0.23.0 把分段筛查、连续采集和复测接到同一套换板流程。用 `lot-init` 固定预检、计划和规则，`lot-status` 查看下一位置。换板后用 `lot-step` 确认位置与实物标签，程序自动选取对应规则和目录。开工样板失准、中间样板漂移或采集故障会停止后续操作。中断后可按已归档的轮次恢复。
+
+~~~sh
+python scripts/lot_checks.py _build/native/release/build/cmd/moonscpi/moonscpi
+~~~
+
+构建后运行该仿真。示例中 DUT-A 在两个位置出现，第一次异常、第二次通过。用 `lot-finish` 导出原批次，用 `lot-retest` 仅安排异常板，搬移后可用 `lot-verify` 重算。完整联调后查看 `_build/demo/lot/moved/comparison/outcomes.csv`。[操作、交接和退出码](docs/lot.md) · [换板计划](examples/lot.json)
 
 ## 从异常清单生成复测计划
 
