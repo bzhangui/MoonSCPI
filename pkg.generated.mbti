@@ -27,6 +27,8 @@ pub fn lot_order(String, ArrayView[String], Int32) -> Array[LotSlot] raise ScpiE
 
 pub fn lot_progress(Int32, Int32, Int32, Int32?, stopped? : Bool, blocked? : Bool) -> LotProgress raise ScpiError
 
+pub fn recovery_queue(ArrayView[String], ArrayView[String]) -> Array[RecoveryRow] raise ScpiError
+
 pub fn retest_queue(ArrayView[String], ArrayView[String]) -> Array[RetestTask] raise ScpiError
 
 pub fn screen_windows(Int32, Int32) -> Array[ScreenWindow] raise ScpiError
@@ -288,6 +290,14 @@ pub struct ReadingsDiff {
   // private fields
 }
 pub fn ReadingsDiff::to_json(Self) -> @json.Json
+
+pub struct RecoveryRow {
+  sample : Int32
+  board : String
+  original : String
+  recovery_sample : Int32?
+}
+pub fn RecoveryRow::resolve(Self, String?) -> String raise ScpiError
 
 pub struct Report {
   plan : String
