@@ -288,6 +288,23 @@ test "lot distinguishes recovery and bench stop" {
 }
 
 ///|
+test "recover each original occurrence even when barcodes repeat" {
+  let rows = @scpi.recovery_queue(["A","B","A","A"],["PASS","REVIEW","HOLD","UNTESTED"])
+  assert_eq(rows.map(r => r.recovery_sample), [None,Some(1),Some(2),Some(3)])
+  assert_eq(rows[0].resolve(None),"PASS")
+  assert_eq(rows[2].resolve(Some("REVIEW")),"REVIEW")
+}
+
+///|
+test "a second interruption cannot clear an open position" {
+  let rows = @scpi.recovery_queue(["A","B","C"],["PENDING","FAILED","UNTESTED"])
+  assert_eq(rows[0].resolve(Some("FAILED")),"HOLD")
+  assert_eq(rows[1].resolve(Some("PASS")),"PASS")
+  let bad = Ok(rows[2].resolve(None)) catch {e=>Err(e)}
+  assert_true(bad is Err(_))
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -316,6 +333,7 @@ test "handover counts retain interrupted sessions" {
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                recovery_lot=json.loads((artifacts / "lot-recovery" / "summary.json").read_bytes())["cases"],
                 lot_cases=json.loads((artifacts / "lot" / "summary.json").read_bytes())["cases"],
                 followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
                 interval_cases=json.loads((artifacts / "interval" / "summary.json").read_bytes())["cases"],
@@ -355,6 +373,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "recovery.mbt", "recovery_test.mbt", "cmd/moonscpi/lot_recovery.mbt",
+        "examples/recovery-lot.json", "docs/lot-recovery.md", "scripts/recovery_checks.py",
         "lot.mbt", "lot_test.mbt", "cmd/moonscpi/lot.mbt", "cmd/moonscpi/lot_capture.mbt",
         "examples/lot.json", "docs/lot.md", "scripts/lot_checks.py",
         "followup.mbt", "followup_test.mbt", "cmd/moonscpi/followup.mbt",

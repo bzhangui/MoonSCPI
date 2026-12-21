@@ -62,7 +62,7 @@ moonscpi lot-step lot-A CHECKPOINT_2 --confirm sample-1 DUT-A
 - pending_samples 列出尚未取得收尾样板的采集位置。整批未完成时 screen_status 为空，已闭合段的 review_boards 仍可查看。archived_rounds 含已归档的失败轮次，remaining_rounds 表示原计划尚未归档的数量。
 - lot-step 返回 3 表示暂停，0 表示本次推进成功或整批通过，2 表示整批存在需复核的板。STOP 返回 1 并输出 JSON。参数、文件或摘要错误返回 1 并输出错误信息。lot-status 成功读取时返回 0，STOP 时返回 1。
 - 停电或进程被终止时，先执行 `moonscpi lot-status lot-A`。核对外部记录、工作区、板号和已提交的轮次后，才可使用重算的检查点。中断轮次可能已发出查询，未提交的轮次会重采。移动证据时保留整个目录，包括锁和中断记录。详见[交接指南](handover.md)。
-- 首次样板不合格或中途 STOP 后不能跳过该位置继续，保留原批次排查并另建工单。只有收尾样板异常且所有位置完整时仍可导出 HOLD 结果。通信失败的归档可按[连续测量指南](series.md)单独复核。
+- 首次样板不合格或中途 STOP 后不能跳过该位置继续，保留原批次排查，再按[停测与补采指南](lot-recovery.md)建立补采工单。只有收尾样板异常且所有位置完整时仍可导出 HOLD 结果。通信失败的归档可按[连续测量指南](series.md)单独复核。
 
 ## 导出、复测和离线重算
 

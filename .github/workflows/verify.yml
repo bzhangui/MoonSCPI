@@ -109,6 +109,7 @@ jobs:
             _build/demo/interval
             _build/demo/followup
             _build/demo/lot
+            _build/demo/lot-recovery
             _build/source-delivery.json
           if-no-files-found: error
           retention-days: 30
