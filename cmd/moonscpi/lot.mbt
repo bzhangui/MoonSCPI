@@ -26,10 +26,13 @@ fn lot_setup(
   let plan = screen_plan(raw)
   guard !plan.windows.is_empty() &&
     raw is Object(fields) &&
-    fields.contains("retest_of") == (earliest > 0.0) &&
+    (fields.contains("retest_of") || fields.contains("recovery_of")) ==
+    (earliest > 0.0) &&
     earliest.is_finite() &&
     earliest >= 0.0 else {
-    raise UsageError("lot requires a v2 plan; use lot-retest for a linked plan")
+    raise UsageError(
+      "lot requires a v2 plan; use lot-retest or lot-recover for a linked plan",
+    )
   }
   let baseline = parse_ready(ready)
   let template = SeriesRun::new(baseline, rules)
@@ -123,6 +126,7 @@ async fn read_lot(root : String) -> LotSetup {
 
 ///|
 struct LotState {
+  sections : Array[Json]
   checkpoint : String
   summary : Json
   pins : Map[String, Json]
@@ -320,5 +324,14 @@ async fn inspect_lot(root : String, setup : LotSetup) -> LotState {
       ),
     ]),
   )
-  { checkpoint, summary: info, pins, verdict, cursor, stopped, last_time, }
+  {
+    checkpoint,
+    summary: info,
+    pins,
+    verdict,
+    cursor,
+    stopped,
+    last_time,
+    sections,
+  }
 }

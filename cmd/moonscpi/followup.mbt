@@ -88,8 +88,15 @@ fn RetestLot::validate_ready(
   self : RetestLot,
   ready : ReadyProof,
 ) -> Unit raise {
+  self.inputs[0].series.baseline.check_replacement(ready)
+}
+
+///|
+fn ReadyProof::check_replacement(
+  original : ReadyProof,
+  ready : ReadyProof,
+) -> Unit raise {
   ready.require_approval()
-  let original = self.inputs[0].series.baseline
   guard original.source == ready.source && original.layout == ready.layout else {
     raise UsageError("retest plan or layout changed")
   }

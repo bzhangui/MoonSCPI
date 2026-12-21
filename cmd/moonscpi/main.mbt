@@ -1,8 +1,13 @@
 ///|
-const VERSION = "0.23.0"
+const VERSION = "0.24.0"
 
 ///|
 const HELP =
+  #|moonscpi lot-triage DIR CHECKPOINT NEW_DIR
+  #|moonscpi lot-triage-verify DIR CHECKPOINT RESULT_DIR
+  #|moonscpi lot-recover DIR CHECKPOINT READY READY_PIN NEW_DIR
+  #|moonscpi lot-merge DIR CHECKPOINT RECOVERY RECOVERY_CHECKPOINT NEW_DIR
+  #|moonscpi lot-merge-verify DIR CHECKPOINT RECOVERY RECOVERY_CHECKPOINT RESULT_DIR
   #|moonscpi lot-init READY READY_PIN PLAN PLAN_PIN TEMPLATE TEMPLATE_PIN NEW_DIR
   #|moonscpi lot-retest ROOT INDEX PIN READY READY_PIN NEW_DIR
   #|moonscpi lot-status DIR [CHECKPOINT]
@@ -221,6 +226,15 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["lot-triage", root, pin, target] => lot_triage(root, pin, target, false)
+    ["lot-triage-verify", root, pin, target] =>
+      lot_triage(root, pin, target, true)
+    ["lot-recover", root, pin, ready, approved, target] =>
+      lot_recover(root, pin, ready, approved, target)
+    ["lot-merge", root, pin, folder, token, target] =>
+      lot_merge(root, pin, folder, token, target, false)
+    ["lot-merge-verify", root, pin, folder, token, target] =>
+      lot_merge(root, pin, folder, token, target, true)
     ["lot-init", ready, approved, plan, digest, rules, pin, root] =>
       create_lot(
         root,
