@@ -1,8 +1,11 @@
 ///|
-const VERSION = "0.24.0"
+const VERSION = "0.25.0"
 
 ///|
 const HELP =
+  #|moonscpi lot-chain NEW_DIR DIR PIN [RECOVERY PIN ...]
+  #|moonscpi lot-chain-verify RESULT_DIR DIR PIN [RECOVERY PIN ...]
+  #|moonscpi lot-continue READY READY_PIN NEW_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-triage DIR CHECKPOINT NEW_DIR
   #|moonscpi lot-triage-verify DIR CHECKPOINT RESULT_DIR
   #|moonscpi lot-recover DIR CHECKPOINT READY READY_PIN NEW_DIR
@@ -226,6 +229,11 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["lot-chain", target, .. pairs] => lot_chain(pairs, target)
+    ["lot-chain-verify", target, .. pairs] =>
+      lot_chain(pairs, target, verify=true)
+    ["lot-continue", ready, approved, target, .. pairs] =>
+      lot_chain(pairs, target, precheck=Some((ready, approved)))
     ["lot-triage", root, pin, target] => lot_triage(root, pin, target, false)
     ["lot-triage-verify", root, pin, target] =>
       lot_triage(root, pin, target, true)
