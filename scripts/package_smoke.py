@@ -305,6 +305,24 @@ test "a second interruption cannot clear an open position" {
 }
 
 ///|
+test "public history preserves the original slot across two stops" {
+  let source = @scpi.recovery_queue(["X","Y","X"],["PASS","HOLD","UNTESTED"])
+  let child = @scpi.recovery_queue(["Y","X"],["PASS","FAILED"])
+  let rows = @scpi.recovery_history([source, child, @scpi.recovery_queue(["X"],["REVIEW"])])
+  assert_eq(rows[2].slots,[3,2,1])
+  assert_eq(rows[2].decision,"REVIEW")
+  assert_eq(rows[2].next_sample,None)
+}
+
+///|
+test "a missing recovery occurrence is not a shorter valid plan" {
+  let source = @scpi.recovery_queue(["D","D"],["PENDING","FAILED"])
+  let one = @scpi.recovery_queue(["D"],["PASS"])
+  let r = Ok(@scpi.recovery_history([source,one])) catch {e=>Err(e)}
+  assert_true(r is Err(_))
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -333,6 +351,7 @@ test "handover counts retain interrupted sessions" {
             series = json.loads((artifacts / "series" / "summary.json").read_bytes())
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
+                chain_cases=json.loads((artifacts / "lot-chain" / "summary.json").read_bytes())["cases"],
                 recovery_lot=json.loads((artifacts / "lot-recovery" / "summary.json").read_bytes())["cases"],
                 lot_cases=json.loads((artifacts / "lot" / "summary.json").read_bytes())["cases"],
                 followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
@@ -373,6 +392,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "recovery_history.mbt", "recovery_history_test.mbt", "cmd/moonscpi/lot_chain.mbt",
+        "scripts/chain_checks.py", "docs/lot-chain.md",
         "recovery.mbt", "recovery_test.mbt", "cmd/moonscpi/lot_recovery.mbt",
         "examples/recovery-lot.json", "docs/lot-recovery.md", "scripts/recovery_checks.py",
         "lot.mbt", "lot_test.mbt", "cmd/moonscpi/lot.mbt", "cmd/moonscpi/lot_capture.mbt",
