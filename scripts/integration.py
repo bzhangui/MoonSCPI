@@ -31,6 +31,7 @@ from followup_checks import check_followup
 from lot_checks import check_lot
 from recovery_checks import check_recovery
 from chain_checks import check_chain
+from diagnosis_checks import check_diagnosis
 from matrix_checks import check_matrix_work_order
 from team_checks import check_team_workflow, instrument
 
@@ -1537,6 +1538,8 @@ def main():
         shutil.copytree(root / "lot-recovery", args.artifacts / "lot-recovery", dirs_exist_ok=True)
         check_chain(binary, root / "lot-chain")
         shutil.copytree(root / "lot-chain", args.artifacts / "lot-chain", dirs_exist_ok=True)
+        check_diagnosis(binary, root / "diagnosis", root / "lot-chain")
+        shutil.copytree(root / "diagnosis", args.artifacts / "diagnosis", dirs_exist_ok=True)
         check_lot(binary, root / "lot")
         shutil.copytree(root / "lot", args.artifacts / "lot", dirs_exist_ok=True)
         check_followup(binary, root / "followup")

@@ -323,6 +323,32 @@ test "a missing recovery occurrence is not a shorter valid plan" {
 }
 
 ///|
+fn diagnostic_limits() -> @scpi.ScreenLimits raise {
+  let cfg : Json = {
+    "target_mv": 20, "max_bias_mv": 1, "max_shift_mv": 1,
+    "max_mean_delta_mv": 2, "max_peak_delta_mv": 3, "max_noise_increase_mv": 1,
+  }
+  @scpi.ScreenLimits::parse(cfg)
+}
+
+///|
+test "diagnose a pass near the boundary and find a peak" {
+  let r = diagnostic_limits().reference([20.0,20.0], [20.0,20.0])
+  assert_eq(r.margins([18.0,18.0])[0].level, "WATCH")
+  let peak = r.margins([20.0,16.0])[1]
+  assert_eq(peak.peak_round, Some(2))
+  assert_eq(peak.delta_mv, -4.0)
+  assert_eq(peak.remaining_mv, -1.0)
+}
+
+///|
+test "do not calculate margins on a shifted reference" {
+  let r = diagnostic_limits().reference([19.0,19.0], [21.0,21.0])
+  let result = Ok(r.margins([20.0,20.0])) catch {e=>Err(e)}
+  assert_true(result is Err(_))
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -352,6 +378,7 @@ test "handover counts retain interrupted sessions" {
             handover = json.loads((artifacts / "handover" / "summary.json").read_bytes())
             delivery.update(
                 chain_cases=json.loads((artifacts / "lot-chain" / "summary.json").read_bytes())["cases"],
+                diagnosis_cases=json.loads((artifacts / "diagnosis" / "summary.json").read_bytes())["cases"],
                 recovery_lot=json.loads((artifacts / "lot-recovery" / "summary.json").read_bytes())["cases"],
                 lot_cases=json.loads((artifacts / "lot" / "summary.json").read_bytes())["cases"],
                 followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
@@ -394,6 +421,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
         "recovery_history.mbt", "recovery_history_test.mbt", "cmd/moonscpi/lot_chain.mbt",
         "scripts/chain_checks.py", "docs/lot-chain.md",
+        "margin.mbt", "margin_test.mbt", "cmd/moonscpi/diagnosis.mbt",
+        "scripts/diagnosis_checks.py", "docs/diagnosis.md",
         "recovery.mbt", "recovery_test.mbt", "cmd/moonscpi/lot_recovery.mbt",
         "examples/recovery-lot.json", "docs/lot-recovery.md", "scripts/recovery_checks.py",
         "lot.mbt", "lot_test.mbt", "cmd/moonscpi/lot.mbt", "cmd/moonscpi/lot_capture.mbt",
