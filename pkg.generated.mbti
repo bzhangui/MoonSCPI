@@ -362,6 +362,15 @@ pub fn ScreenLimits::interval(Self, ArrayView[Double], ArrayView[Double], ArrayV
 pub fn ScreenLimits::parse(@json.Json) -> Self raise ScpiError
 pub fn ScreenLimits::reference(Self, ArrayView[Double], ArrayView[Double]) -> ScreenReference raise ScpiError
 
+pub struct ScreenMargin {
+  rule : String
+  delta_mv : Double
+  limit_mv : Double
+  remaining_mv : Double
+  level : String
+  peak_round : Int32?
+}
+
 pub struct ScreenReference {
   before_mv : Double
   after_mv : Double
@@ -374,6 +383,7 @@ pub struct ScreenReference {
   // private fields
 }
 pub fn ScreenReference::compare(Self, ArrayView[Double]) -> ScreenDelta raise ScpiError
+pub fn ScreenReference::margins(Self, ArrayView[Double]) -> Array[ScreenMargin] raise ScpiError
 
 pub struct ScreenWindow {
   opening : Int32

@@ -150,13 +150,13 @@ pub fn ScreenReference::compare(
     }
   }
   let failed = []
-  if mean.abs() > self.limits.max_mean_delta_mv + 1.0e-9 {
+  if screen_over(mean.abs(), self.limits.max_mean_delta_mv) {
     failed.push("mean")
   }
-  if peak.abs() > self.limits.max_peak_delta_mv + 1.0e-9 {
+  if screen_over(peak.abs(), self.limits.max_peak_delta_mv) {
     failed.push("peak")
   }
-  if noise > self.limits.max_noise_increase_mv + 1.0e-9 {
+  if screen_over(noise, self.limits.max_noise_increase_mv) {
     failed.push("noise")
   }
   {
