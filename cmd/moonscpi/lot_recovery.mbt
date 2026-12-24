@@ -13,15 +13,18 @@ async fn recovery_lot(
   root : String,
   pin : String,
   source~ : Bool,
+  diagnose~ : Bool = false,
 ) -> RecoveryLot {
   let setup = read_lot(root)
-  let state = inspect_lot(root, setup)
+  let state = inspect_lot(root, setup, diagnose~)
   state.expect(pin)
   guard state.verdict is Some(_) else {
     raise UsageError("unfinished lot: continue with lot-step")
   }
   if source {
-    guard state.stopped else { raise UsageError("lot recovery requires STOP") }
+    guard diagnose || state.stopped else {
+      raise UsageError("lot recovery requires STOP")
+    }
     guard setup.raw is Object(plan) && !plan.contains("recovery_of") else {
       raise UsageError("retry recovery from the original stopped lot")
     }

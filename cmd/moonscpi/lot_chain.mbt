@@ -12,6 +12,7 @@ async fn lot_chain(
   args : ArrayView[String],
   target : String,
   verify~ : Bool = false,
+  diagnose~ : Bool = false,
   precheck~ : (String, String)? = None,
 ) -> Int32 {
   guard args.length() >= 2 && args.length() <= 18 && args.length() % 2 == 0 else {
@@ -32,7 +33,7 @@ async fn lot_chain(
       raise UsageError("cannot extend a completed lot")
     }
     locks.push(lock_workbench(root, create=false))
-    let lot = recovery_lot(root, pin, source=i == 0)
+    let lot = recovery_lot(root, pin, source=i == 0, diagnose~)
     if i > 0 {
       lots[i - 1].validate(lot)
       // Numeric tolerances must not accumulate through successive rechecks.
@@ -69,7 +70,11 @@ async fn lot_chain(
       last.state.last_time,
     )
   }
-  chain_report(lots, rows, target, verify)
+  if diagnose {
+    diagnosis_report(lots, rows, target, verify)
+  } else {
+    chain_report(lots, rows, target, verify)
+  }
 }
 
 ///|
@@ -285,15 +290,27 @@ async fn chain_report(
     ("handover.html", @utf8.encode(html[:])),
     ("report.json", json_bytes(report)),
   ]
+  write_lot_outputs(outputs, target, verify, "lot chain")
+  line(report.stringify())
+  status
+}
+
+///|
+async fn write_lot_outputs(
+  outputs : Array[(String, Bytes)],
+  target : String,
+  verify : Bool,
+  label : String,
+) -> Unit {
   for item in outputs {
     guard item.1.length() <= 16777216 else {
-      raise UsageError("lot chain output too large")
+      raise UsageError(label + " output too large")
     }
   }
   if verify {
     for item in outputs {
       guard read_bytes(target + "/" + item.0, 16777216) == item.1 else {
-        raise UsageError("lot chain output mismatch: " + item.0)
+        raise UsageError(label + " output mismatch: " + item.0)
       }
     }
   } else {
@@ -303,6 +320,4 @@ async fn chain_report(
       write_file_atomically(target + "/" + item.0, item.1)
     }
   }
-  line(report.stringify())
-  status
 }

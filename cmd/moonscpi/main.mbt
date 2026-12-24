@@ -1,8 +1,10 @@
 ///|
-const VERSION = "0.25.0"
+const VERSION = "0.26.0"
 
 ///|
 const HELP =
+  #|moonscpi lot-diagnose NEW_DIR DIR PIN [RECOVERY PIN ...]
+  #|moonscpi lot-diagnose-verify RESULT_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-chain NEW_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-chain-verify RESULT_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-continue READY READY_PIN NEW_DIR DIR PIN [RECOVERY PIN ...]
@@ -229,6 +231,10 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["lot-diagnose", target, .. pairs] =>
+      lot_chain(pairs, target, diagnose=true)
+    ["lot-diagnose-verify", target, .. pairs] =>
+      lot_chain(pairs, target, diagnose=true, verify=true)
     ["lot-chain", target, .. pairs] => lot_chain(pairs, target)
     ["lot-chain-verify", target, .. pairs] =>
       lot_chain(pairs, target, verify=true)

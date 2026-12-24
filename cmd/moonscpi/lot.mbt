@@ -126,6 +126,8 @@ async fn read_lot(root : String) -> LotSetup {
 
 ///|
 struct LotState {
+  diagnostic_inputs : Array[ScreenInput]
+  failed_capture : Json
   sections : Array[Json]
   checkpoint : String
   summary : Json
@@ -166,7 +168,11 @@ fn LotSetup::check_series(
 ///|
 /// Successful positions are replayed using the regular screen verifier. Only the tail
 /// may be unfinished or blocked. A stale checkpoint must never start a second slot.
-async fn inspect_lot(root : String, setup : LotSetup) -> LotState {
+async fn inspect_lot(
+  root : String,
+  setup : LotSetup,
+  diagnose~ : Bool = false,
+) -> LotState {
   let plan = setup.plan
   plan.check_slots(root)
   let pins = Map([])
@@ -241,6 +247,7 @@ async fn inspect_lot(root : String, setup : LotSetup) -> LotState {
   let mut cursor = None
   let mut archived = None
   let mut active = Json::null()
+  let mut failed_capture = Json::null()
   let mut blocked = false
   if partial is Some(path) {
     guard reason == "" else { raise UsageError("lot continued after stop") }
@@ -256,6 +263,9 @@ async fn inspect_lot(root : String, setup : LotSetup) -> LotState {
         raise UsageError("invalid blocked report")
       }
       reason = "ACQUISITION_FAILED"
+      if diagnose && !work.series.records.is_empty() {
+        failed_capture = work.series.records[work.series.records.length() - 1]
+      }
     }
     blocked = work.series.blocked
     let count = work.digests.length()
@@ -327,6 +337,12 @@ async fn inspect_lot(root : String, setup : LotSetup) -> LotState {
   {
     checkpoint,
     summary: info,
+    diagnostic_inputs: if diagnose {
+      inputs
+    } else {
+      []
+    },
+    failed_capture,
     pins,
     verdict,
     cursor,

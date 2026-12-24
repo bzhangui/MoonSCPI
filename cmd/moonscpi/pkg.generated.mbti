@@ -38,6 +38,8 @@ type DemoDmmBehavior
 
 type DemoScenario
 
+type Diagnosis
+
 type EvidenceManifest
 
 type EvidenceReader
