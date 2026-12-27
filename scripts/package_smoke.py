@@ -349,6 +349,20 @@ test "do not calculate margins on a shifted reference" {
 }
 
 ///|
+test "confirmation tasks retain repeated boards and prioritize reviews" {
+  let q = @scpi.confirmation_queue(["B","A","B"], ["WATCH","PASS","REVIEW"],include_watch=true)
+  assert_eq(q.map(t=>t.original_sample), [3,1])
+  assert_eq(q[0].outcome("WATCH"),"WATCH_AFTER_REVIEW")
+  assert_eq(q[1].outcome("REVIEW"),"NEW_REVIEW")
+}
+
+///|
+test "stopped positions cannot enter a confirmation queue" {
+  let result = Ok(@scpi.confirmation_queue(["B"], ["HOLD"])) catch { e => Err(e) }
+  assert_true(result is Err(_))
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -379,6 +393,7 @@ test "handover counts retain interrupted sessions" {
             delivery.update(
                 chain_cases=json.loads((artifacts / "lot-chain" / "summary.json").read_bytes())["cases"],
                 diagnosis_cases=json.loads((artifacts / "diagnosis" / "summary.json").read_bytes())["cases"],
+                confirmation_cases=json.loads((artifacts / "confirmation" / "summary.json").read_bytes())["cases"],
                 recovery_lot=json.loads((artifacts / "lot-recovery" / "summary.json").read_bytes())["cases"],
                 lot_cases=json.loads((artifacts / "lot" / "summary.json").read_bytes())["cases"],
                 followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
@@ -423,6 +438,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "scripts/chain_checks.py", "docs/lot-chain.md",
         "margin.mbt", "margin_test.mbt", "cmd/moonscpi/diagnosis.mbt",
         "scripts/diagnosis_checks.py", "docs/diagnosis.md",
+        "confirmation.mbt", "confirmation_test.mbt", "cmd/moonscpi/confirmation.mbt",
+        "scripts/confirmation_checks.py", "docs/confirmation.md",
         "recovery.mbt", "recovery_test.mbt", "cmd/moonscpi/lot_recovery.mbt",
         "examples/recovery-lot.json", "docs/lot-recovery.md", "scripts/recovery_checks.py",
         "lot.mbt", "lot_test.mbt", "cmd/moonscpi/lot.mbt", "cmd/moonscpi/lot_capture.mbt",
