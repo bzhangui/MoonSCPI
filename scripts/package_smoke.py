@@ -363,6 +363,21 @@ test "stopped positions cannot enter a confirmation queue" {
 }
 
 ///|
+test "only unresolved confirmation positions resume" {
+  let q = @scpi.confirmation_queue(["A","A","A"], ["WATCH","REVIEW","WATCH"],include_watch=true)
+  let trail = @scpi.confirmation_history(q[:],[["REVIEW","HOLD","UNTESTED"],["WATCH","PASS"]])
+  assert_eq(trail.map(h=>h.outcome),["REVIEW_AGAIN","WATCH_AGAIN","WATCH_CLEARED"])
+  assert_eq(trail[1].slots,[2,1])
+}
+
+///|
+test "cannot discard a confirmed review after a stop" {
+  let q = @scpi.confirmation_queue(["A","B"], ["REVIEW","REVIEW"])
+  let r = Ok(@scpi.confirmation_history(q[:],[["REVIEW","FAILED"],["PASS","PASS"]])) catch {e=>Err(e)}
+  assert_true(r is Err(_))
+}
+
+///|
 test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
@@ -394,6 +409,7 @@ test "handover counts retain interrupted sessions" {
                 chain_cases=json.loads((artifacts / "lot-chain" / "summary.json").read_bytes())["cases"],
                 diagnosis_cases=json.loads((artifacts / "diagnosis" / "summary.json").read_bytes())["cases"],
                 confirmation_cases=json.loads((artifacts / "confirmation" / "summary.json").read_bytes())["cases"],
+                trail_cases=json.loads((artifacts / "confirmation" / "trail-summary.json").read_bytes())["cases"],
                 recovery_lot=json.loads((artifacts / "lot-recovery" / "summary.json").read_bytes())["cases"],
                 lot_cases=json.loads((artifacts / "lot" / "summary.json").read_bytes())["cases"],
                 followup_cases=json.loads((artifacts / "followup" / "summary.json").read_bytes())["cases"],
@@ -440,6 +456,8 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "scripts/diagnosis_checks.py", "docs/diagnosis.md",
         "confirmation.mbt", "confirmation_test.mbt", "cmd/moonscpi/confirmation.mbt",
         "scripts/confirmation_checks.py", "docs/confirmation.md",
+        "confirmation_history.mbt", "confirmation_history_test.mbt", "cmd/moonscpi/confirmation_trail.mbt",
+        "scripts/trail_checks.py", "docs/confirmation-trail.md",
         "recovery.mbt", "recovery_test.mbt", "cmd/moonscpi/lot_recovery.mbt",
         "examples/recovery-lot.json", "docs/lot-recovery.md", "scripts/recovery_checks.py",
         "lot.mbt", "lot_test.mbt", "cmd/moonscpi/lot.mbt", "cmd/moonscpi/lot_capture.mbt",

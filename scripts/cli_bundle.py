@@ -59,6 +59,7 @@ def main():
         ROOT / "scripts" / "chain_checks.py",
         ROOT / "scripts" / "diagnosis_checks.py",
         ROOT / "scripts" / "confirmation_checks.py",
+        ROOT / "scripts" / "trail_checks.py",
         ROOT / "scripts" / "lot_checks.py", ROOT / "scripts" / "recovery_checks.py",
         ROOT / "scripts" / "readiness_checks.py", ROOT / "scripts" / "series_checks.py",
         ROOT / "scripts" / "transport_checks.py", ROOT / "scripts" / "visa_bridge.py",

@@ -66,6 +66,6 @@ moonscpi lot-confirm-verify review results new-lot NEW_PIN original OLD_PIN
 
 `confirmation.html` 可打印，`outcomes.csv` 用于逐位置核对，`report.json` 保存来源摘要、采集顺序、复测事件、前后余量与峰值归档引用。before.lot 从 1 开始，指向来源序列，after 对应独立的复测目录。移动时保留全部原始目录与三个输出文件。复验会逐字节检查输出。
 
-报告返回 0 表示本次选中的位置均合格，可能仍有 WATCH。2 表示有 REVIEW。1 且有完整 JSON 表示本次停测，未闭合、失败、未测的位置列为 UNRESOLVED，不推算余量。先查台架及样板，保留停测报告。校验错误同样返回 1，仅向标准错误输出原因。复测批不能直接作为下一次确认的来源。原批与每次复测均应留存，确认报告不能作为自动放行依据。
+报告返回 0 表示本次选中的位置均合格，可能仍有 WATCH。2 表示有 REVIEW。1 且有完整 JSON 表示本次停测，未闭合、失败、未测的位置列为 UNRESOLVED，不推算余量。先查台架及样板，保留停测报告。需要继续采集时，见[复测接续指南](confirmation-trail.md)。校验错误同样返回 1，仅向标准错误输出原因。复测批不能直接作为下一次确认的来源。原批与每次复测均应留存，确认报告不能作为自动放行依据。
 
 MoonBit 库调用 `confirmation_queue(boards, findings, include_watch=true)` 可得到每个复测任务的原位置、新位置和触发原因，`ConfirmationTask::outcome` 给出前后变化。调用方负责先核验原始数据和来源。

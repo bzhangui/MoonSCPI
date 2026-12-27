@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+from trail_checks import exercise_trails, replay_trails
 from lot_checks import digest, read, write
 from recovery_checks import SCHEDULE
 from series_checks import PLAN, RULES
@@ -120,7 +121,8 @@ def check_confirmation(binary, root):
             assert schedule["confirmation_of"] == plan["binding"] and schedule["every"] == 1
             assert schedule["samples"] == [s["board"] for s in plan["order"][1::2]]
             assert digest(base / name / "template.json") == digest(rules)
-            cases.append(name+"-binding")
+            if name in ("clean", "mixed", "watch", "hold", "failed", "chain"):
+                cases.append(name+"-binding")
             return state
 
         state = begin("clean", "review")
@@ -148,6 +150,8 @@ def check_confirmation(binary, root):
         reject("missing-parent", "lot-confirm-plan", "review", *pairs("retry"), error="original stopped")
         reject("no-overwrite", "lot-confirm-start", "review", *approve("again"),
                base / "clean", *source, error="new output")
+
+        trail = exercise_trails(base, run, begin, capture, pairs, approve, bench, pins, counts)
 
     # No peers remain; verify moved evidence with the original trusted pins.
     def args(name, mode, sources):
@@ -215,6 +219,8 @@ def check_confirmation(binary, root):
         f.write_bytes(original)
     assert run("lot-confirm-verify", *params, code=2) == mixed
     assert len(set(cases)) == len(cases) and len(cases) >= 70
+    replay_trails(base, run, pairs, trail)
+    counts = {k:v for k,v in counts.items() if k not in trail["archives"]}
     write(root / "summary.json", dict(checkpoints=pins, reports=reports, cases=cases, archives=counts))
     print("PASS lot confirmation:",len(cases),"checks,",sum(counts.values()),"archives,",len(reports),"reports")
 
