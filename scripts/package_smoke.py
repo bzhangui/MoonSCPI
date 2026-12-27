@@ -502,7 +502,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "examples/gate-baseline.json", "examples/approved-baseline.sha256",
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
-        "cmd/moonscpi/review_demo.mbt", "cmd/moonscpi/review_page.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
+        "cmd/moonscpi/review_demo.mbt", "cmd/moonscpi/review_page.mbt", "docs/reviewer-demo.md", "docs/demo-report.png", "scripts/package_smoke.py",
         "examples/dmm-buffered.json", "examples/simulator-dmm.json", "docs/buffered-readings.md",
         "configuration.mbt", "cmd/moonscpi/config_demo.mbt", "docs/configuration-work-order.md",
         "bench.mbt", "native/bench_capture.mbt", "cmd/moonscpi/bench_evidence.mbt",

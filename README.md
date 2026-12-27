@@ -2,9 +2,36 @@
 
 MoonSCPI 是用 MoonBit 编写的台架仪器采集工具。把 SCPI 查询、采样次数和允许范围写进 JSON 计划，就能在调试、实验教学和回归测试中复用同一套测量步骤。原生 TCP、串口与 VISA 桥接采集可归档计划、原始响应与 JSON／CSV 报告。CI 门禁可按板卡型号、硬件修订和仪器固件匹配已批准基线。混合工单可跨台架采集，保留可离线复验的原始证据与 HTML 报告。
 
+## 无仪器快速体验
+
+安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 和本机 C 编译器后，在仓库根目录执行。每轮演示请使用新的输出目录。
+
+```sh
+moon run --release --target native cmd/moonscpi -- demo review-output
+moon run --release --target native cmd/moonscpi -- demo-verify review-output
+```
+
+打开 **`review-output/index.html`** 看波形与逐项判定。两次输出均应含 `"passed":7`。其中三项采集正常，另外四项按预期识别出越限、错仪器、超时和截断。移动整个目录后，将第二条命令里的路径换成新位置即可重算。无需编译时可下载[原生工具包](docs/reviewer-demo.md)。
+
+![MoonSCPI 本机仿真报告，含五点波形、七项判定与原始证据链接](docs/demo-report.png)
+
+## 复验导航
+
+| 想验证什么 | 从哪里开始 | 重点看什么 |
+| --- | --- | --- |
+| 没有仪器能否复现 | [七项演示](docs/reviewer-demo.md) | 5.23 V 超过 5.1 V 上限，退出码 2，原始响应保留 |
+| 一次读取多条数据 | [缓冲读数](docs/buffered-readings.md) | 身份核验和三次电压读数 |
+| 多台仪器一起采集 | [多仪器工单](docs/multi-instrument-bench.md) | 对照电源、万用表与示波器，复核压降和纹波 |
+| 复测中断后如何接班 | [接续示例](docs/confirmation-trail.md) | 三次停测后只补 10 轮，保留原位置 3 的越限 |
+| 检查可复现性 | [双平台 CI](https://github.com/bzhangui/MoonSCPI/actions/workflows/verify.yml) · [Mooncakes](https://mooncakes.io/docs/bzhangui/moonscpi) | Debug 与 Release 四后端、原生仿真和独立消费项目 |
+
+以上结果来自软件仿真。接入实机前请按仪器手册核对模板、接线、量程和通道。
+
+**v0.29.0 升级说明**　使用 rc3 编译。通过构造函数及方法使用 `Plan`、`Decoder` 和 `Tolerances`。内部类型 `ConfigurationCheck`、`Profile` 和 `PlannedStep` 不再可从包外引用。新版演示目录使用 v2 格式，保留 v1 的离线验证入口。
+
 ## 构建和复现
 
-需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc1+3c0520448`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。
+需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc3+59b6157b9`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。
 
 ```sh
 moonc -v
@@ -25,7 +52,7 @@ python scripts/integration.py
 
 ## 安装和使用
 
-在 v0.28.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在 v0.29.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 
@@ -282,11 +309,14 @@ moonscpi instrument-run examples/meter-2000.json examples/mock-meter.json
 moon fmt --check
 moon check --target all --deny-warn
 moon test --target all --deny-warn
+moon test --release --target all --deny-warn
 moon build --target all --deny-warn
 python scripts/package_smoke.py
 python scripts/compatibility.py
 python scripts/cli_bundle.py
 ```
+
+历史回放只在构建冻结的 v0.8.0、v0.9.0 源码时忽略 rc3 新增的 0102 警告，当前项目保留严格检查。
 
 默认的安装测试将源码打包，再从新建的缓存和消费者项目复验库与 CLI。CI 使用 `--evidence _build/source-delivery.json`，逐文件比对源码包和 Git 提交并记录校验值。当前源码版本发布后，可以用 `python scripts/package_smoke.py --registry --evidence _build/registry-delivery.json` 从 Mooncakes 按版本复验。
 

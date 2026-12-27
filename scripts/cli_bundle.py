@@ -64,7 +64,7 @@ def main():
         ROOT / "scripts" / "readiness_checks.py", ROOT / "scripts" / "series_checks.py",
         ROOT / "scripts" / "transport_checks.py", ROOT / "scripts" / "visa_bridge.py",
         ROOT / "scripts" / "matrix_checks.py", ROOT / "scripts" / "quality_checks.py",
-        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted((ROOT / "docs").glob("*.md")), ROOT / "docs" / "demo-report.png",
         *sorted((ROOT / "examples").glob("*.json")), *sorted((ROOT / "examples").glob("*.sha256")),
         ROOT / "licenses" / "simdutf-MIT.txt",
     ]
