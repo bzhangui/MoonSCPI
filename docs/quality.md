@@ -2,7 +2,7 @@
 
 ## 无仪器复现
 
-在源码根目录使用 MoonBit 1.0.0-rc1 和 Python 3.10 以上版本执行以下命令。脚本使用本机 TCP 动态端口，独立安装的 CLI 也可用 `--binary` 指定。
+在源码根目录使用 MoonBit 1.0.0-rc3 和 Python 3.10 以上版本执行以下命令。脚本使用本机 TCP 动态端口，独立安装的 CLI 也可用 `--binary` 指定。
 
 ~~~sh
 moon build --release --target native --deny-warn cmd/moonscpi

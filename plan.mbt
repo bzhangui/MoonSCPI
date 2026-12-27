@@ -43,21 +43,21 @@ pub(all) enum Step {
 }
 
 ///|
-struct PlannedStep {
+priv struct PlannedStep {
   step : Step
   buffered : Bool
   timeout_ms : Int32?
 }
 
 ///|
-pub struct Plan {
-  priv name : String
-  priv expected_idn_prefix : String?
-  priv expected_idn : String?
-  priv profile : Profile?
-  priv steps : Array[PlannedStep]
-  priv configuration_checks : Array[ConfigurationCheck]
-  priv session_timeout_ms : Int32?
+struct Plan {
+  name : String
+  expected_idn_prefix : String?
+  expected_idn : String?
+  profile : Profile?
+  steps : Array[PlannedStep]
+  configuration_checks : Array[ConfigurationCheck]
+  session_timeout_ms : Int32?
 }
 
 ///|

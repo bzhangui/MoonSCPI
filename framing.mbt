@@ -70,13 +70,13 @@ pub(all) enum Response {
 }
 
 ///|
-pub struct Decoder {
-  priv mode : Mode
-  priv data : @buffer.Buffer
-  priv mut next_line_byte : Int32
-  priv mut body_start : Int32
-  priv mut body_size : Int32?
-  priv mut done : Bool
+struct Decoder {
+  mode : Mode
+  data : @buffer.Buffer
+  mut next_line_byte : Int32
+  mut body_start : Int32
+  mut body_size : Int32?
+  mut done : Bool
 }
 
 ///|

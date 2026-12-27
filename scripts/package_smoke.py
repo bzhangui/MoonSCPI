@@ -382,7 +382,7 @@ test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
 """)
-        subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=180)
+        subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=600)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
                        cwd=consumer, env=env, check=True, timeout=180)
         executable_dir = scratch / "bin"
@@ -519,6 +519,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
             assert not path.is_absolute() and ".." not in path.parts
             assert "\\" not in name and ":" not in name
             assert not any(part.startswith(".") or part in {"_build", "申报资料"} for part in path.parts)
+            assert "review-output" not in path.parts, name
             assert not name.endswith(".trace.json"), name
             if bind_commit:
                 committed = subprocess.check_output([*git, "show", f"{commit}:{name}"])

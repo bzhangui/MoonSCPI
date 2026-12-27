@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "bzhangui/moonscpi"
 
 import {
@@ -126,8 +126,6 @@ pub(all) struct CaptureWindow {
   finished_ms : Int64
 }
 
-type ConfigurationCheck
-
 pub struct ConfigurationReading {
   name : String
   query : String
@@ -152,9 +150,7 @@ pub struct ConfirmationTask {
 }
 pub fn ConfirmationTask::outcome(Self, String) -> String raise ScpiError
 
-pub struct Decoder {
-  // private fields
-}
+type Decoder
 pub fn Decoder::feed(Self, BytesView) -> Response? raise ScpiError
 pub fn Decoder::new(Mode) -> Self
 pub fn Decoder::received(Self) -> Int32
@@ -264,9 +260,7 @@ pub(all) enum Mode {
 pub fn Mode::from_name(String) -> Self raise ScpiError
 pub fn Mode::name(Self) -> String
 
-pub struct Plan {
-  // private fields
-}
+type Plan
 pub fn Plan::check_endpoint(Self, Endpoint) -> Unit raise ScpiError
 pub fn Plan::compare_readings(Self, Self, ArrayView[Reading], ArrayView[Reading], Tolerances) -> ReadingsDiff
 pub fn Plan::configuration_at(Self, Int32, Response) -> ConfigurationReading?
@@ -281,10 +275,6 @@ pub fn Plan::retry_safe(Self) -> Bool
 pub fn Plan::scheduled_requests(Self) -> Array[(Request, Int32?)]
 pub fn Plan::session_timeout_ms(Self) -> Int32?
 pub fn Plan::verify_identification(Self, Response) -> String raise ScpiError
-
-type PlannedStep
-
-type Profile
 
 pub struct Readiness {
   identity : String?
@@ -459,9 +449,7 @@ pub(all) enum Terminator {
   CRLF
 }
 
-pub struct Tolerances {
-  // private fields
-}
+type Tolerances
 pub fn Tolerances::exact() -> Self
 pub fn Tolerances::parse(StringView) -> Self raise ScpiError
 

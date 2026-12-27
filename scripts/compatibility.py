@@ -34,7 +34,10 @@ def main():
                            cwd=ROOT, check=True, timeout=30)
             with ZipFile(archive) as snapshot:
                 snapshot.extractall(old)
-            subprocess.run(["moon", "build", "--release", "--target", "native", "--deny-warn", "cmd/moonscpi"],
+            # Frozen v0.8/v0.9 sources predate warning 102 (pub_struct_all_private).
+            # Keep other warnings fatal and leave the current build fully strict.
+            subprocess.run(["moon", "build", "--release", "--target", "native",
+                            "--warn-list=-102", "--deny-warn", "cmd/moonscpi"],
                            cwd=old, check=True, timeout=180)
             historical = cli_at(old)
             demo = old / "_build" / "compat-demo"

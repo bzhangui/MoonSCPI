@@ -1,6 +1,6 @@
 ///|
-pub struct Tolerances {
-  priv by_unit : Map[String, Double]
+struct Tolerances {
+  by_unit : Map[String, Double]
 }
 
 ///|

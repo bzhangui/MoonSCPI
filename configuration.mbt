@@ -5,7 +5,7 @@ priv enum ConfigurationRule {
 }
 
 ///|
-struct ConfigurationCheck {
+priv struct ConfigurationCheck {
   name : String
   query : String
   rule : ConfigurationRule

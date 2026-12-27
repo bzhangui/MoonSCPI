@@ -1,5 +1,5 @@
 ///|
-enum Profile {
+priv enum Profile {
   KeysightE36300
   Keithley
   Rigol
