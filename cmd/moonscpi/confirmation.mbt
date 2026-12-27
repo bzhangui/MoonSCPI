@@ -89,13 +89,23 @@ fn confirmation_plan(
   ])
   let binding = sha256(json_bytes(key)[:])
   let rounds = lots[0].setup.policy.rounds
+  let order = confirmation_order(
+    tasks,
+    lots[0].setup.plan.order[0].board,
+    rounds,
+  )
+  { mode, pins, binding, tasks, original, order, rounds, }
+}
+
+///|
+fn confirmation_order(
+  tasks : Array[@scpi.ConfirmationTask],
+  reference : String,
+  rounds : Int32,
+) -> Array[Json] raise {
   let order = []
   if !tasks.is_empty() {
-    let schedule = @scpi.lot_order(
-      lots[0].setup.plan.order[0].board,
-      tasks.map(t => t.board)[:],
-      1,
-    )
+    let schedule = @scpi.lot_order(reference, tasks.map(t => t.board)[:], 1)
     let mut pos = 0
     for step in schedule {
       let item = Map([
@@ -113,24 +123,26 @@ fn confirmation_plan(
       order.push(Json::object(item))
     }
   }
-  { mode, pins, binding, tasks, original, order, rounds, }
+  order
 }
 
 ///|
 fn ConfirmationPlan::screen(
   self : ConfirmationPlan,
   setup : LotSetup,
+  continuation~ : (String, Array[@scpi.ConfirmationTask])? = None,
 ) -> Json raise {
-  guard setup.raw is Object(src) && !self.tasks.is_empty() else {
+  let (binding, tasks) = continuation.unwrap_or((self.binding, self.tasks))
+  guard setup.raw is Object(src) && !tasks.is_empty() else {
     raise UsageError("no matching positions to confirm")
   }
   Json::object(
     Map([
       ("format", Json("moonscpi-screen-v2")),
-      ("confirmation_of", Json(self.binding)),
+      ("confirmation_of", Json(binding)),
       ("reference", src["reference"]),
       ("every", Json(1)),
-      ("samples", Json::array(self.tasks.map(t => Json(t.board)))),
+      ("samples", Json::array(tasks.map(t => Json(t.board)))),
       ("limits", src["limits"]),
     ]),
   )

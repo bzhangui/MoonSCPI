@@ -1,8 +1,13 @@
 ///|
-const VERSION = "0.27.0"
+const VERSION = "0.28.0"
 
 ///|
 const HELP =
+  #|moonscpi lot-confirm-status MODE SOURCES --runs ATTEMPTS
+  #|moonscpi lot-confirm-resume MODE READY READY_PIN NEW_DIR SOURCES --runs ATTEMPTS
+  #|moonscpi lot-confirm-close MODE NEW_DIR SOURCES --runs ATTEMPTS
+  #|moonscpi lot-confirm-close-verify MODE REPORT_DIR SOURCES --runs ATTEMPTS
+  #|  SOURCES: DIR PIN [RECOVERY PIN ...]   ATTEMPTS: CONFIRM PIN [RESUMED PIN ...]
   #|moonscpi lot-confirm-plan MODE DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-confirm-start MODE READY READY_PIN NEW_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-confirm-report MODE NEW_DIR CONFIRM PIN DIR PIN [RECOVERY PIN ...]
@@ -236,6 +241,14 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["lot-confirm-status", mode, .. args] =>
+      confirmation_trail(args, mode, Status)
+    ["lot-confirm-resume", mode, ready, pin, target, .. args] =>
+      confirmation_trail(args, mode, Resume(ready, pin, target))
+    ["lot-confirm-close", mode, target, .. args] =>
+      confirmation_trail(args, mode, Export(target, false))
+    ["lot-confirm-close-verify", mode, target, .. args] =>
+      confirmation_trail(args, mode, Export(target, true))
     ["lot-confirm-plan", mode, .. pairs] =>
       lot_confirmation(pairs, mode, Preview)
     ["lot-confirm-start", mode, ready, approved, target, .. pairs] =>

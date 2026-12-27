@@ -107,6 +107,8 @@ type SimInstrument
 
 type Simulator
 
+type TrailAction
+
 type TrendPoint
 
 type TrendRange
