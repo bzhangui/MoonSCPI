@@ -17,6 +17,8 @@ pub const MAX_TEXT_BYTES : Int32 = 16384
 
 pub fn analyze_attempts(Array[Int32]) -> AttemptQuality
 
+pub fn confirmation_history(ArrayView[ConfirmationTask], ArrayView[Array[String]]) -> Array[ConfirmationHistory] raise ScpiError
+
 pub fn confirmation_queue(ArrayView[String], ArrayView[String], include_watch? : Bool) -> Array[ConfirmationTask] raise ScpiError
 
 pub fn csv_text(String) -> String
@@ -133,6 +135,14 @@ pub struct ConfigurationReading {
   failure : String?
 }
 pub fn ConfigurationReading::require_match(Self) -> Unit raise ScpiError
+
+pub struct ConfirmationHistory {
+  task : ConfirmationTask
+  slots : Array[Int32]
+  observations : Array[String]
+  outcome : String
+  next_sample : Int32?
+}
 
 pub struct ConfirmationTask {
   original_sample : Int32
