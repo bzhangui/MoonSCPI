@@ -1307,7 +1307,15 @@ def check_reviewer_demo(binary, artifacts, root, version):
     assert junit.get("tests") == "7" and junit.get("failures") == "0"
     assert {case.get("name") for case in junit.findall("testcase")} == set(expected)
     manifest = json.loads((demo / "manifest.json").read_bytes())
-    paths = {"summary.json", "junit.xml"} | {
+    assert manifest["format"] == summary["format"] == "moonscpi-review-demo-v2"
+    page = (demo / "index.html").read_text(encoding="utf-8")
+    assert "7 / 7" in page and "5.23 V" in page and "TimeoutError" in page
+    assert page.count("<circle ") == 5 and page.count("<th scope='row'>") == len(expected)
+    assert "<script" not in page and "https://" not in page
+    links = re.findall(r"href='([^']+)'", page)
+    assert len(links) == 2 * len(expected) + 3
+    assert all((demo / name).is_file() for name in links)
+    paths = {"summary.json", "junit.xml", "index.html"} | {
         f"{case}/{name}" for case in expected
         for name in ("plan.json", "report.json", "report.csv", "trace.json", "session.json")
     }
@@ -1322,6 +1330,21 @@ def check_reviewer_demo(binary, artifacts, root, version):
     demo.rename(verify_dir)
     assert json.loads(call(binary, "demo-verify", verify_dir.name, cwd=root).stdout) == summary
     shutil.copytree(verify_dir, artifacts / "reviewer-demo", dirs_exist_ok=True)
+    # Even a matching manifest digest must not make edited HTML authoritative.
+    page_path = verify_dir / "index.html"
+    original = page_path.read_bytes()
+    altered = original.replace(b"5.23 V", b"5.03 V")
+    page_path.write_bytes(altered)
+    marker = verify_dir / "manifest.json"
+    saved = marker.read_bytes()
+    html_entry = next(f for f in manifest["files"] if f["path"] == "index.html")
+    html_entry["sha256"] = hashlib.sha256(altered).hexdigest()
+    marker.write_text(json.dumps(manifest), encoding="utf-8")
+    error = call(binary, "demo-verify", verify_dir, status=1)
+    assert "recomputed demo does not match index.html" in error.stderr and not error.stdout
+    page_path.write_bytes(original)
+    marker.write_bytes(saved)
+    print("PASS offline demo page: five waveform points, 17 local links, rehashed edit rejected")
     path = verify_dir / "power" / "report.csv"
     data = path.read_bytes()
     path.write_bytes(b"!" + data[1:])

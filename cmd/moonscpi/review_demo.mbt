@@ -1,5 +1,8 @@
 ///|
-const DEMO_FORMAT = "moonscpi-review-demo-v1"
+const DEMO_FORMAT = "moonscpi-review-demo-v2"
+
+///|
+const LEGACY_DEMO_FORMAT = "moonscpi-review-demo-v1"
 
 ///|
 const DEMO_TIMEOUT = 1500
@@ -139,7 +142,7 @@ async fn demo_case_report(
   read : JobReader,
   scenario : DemoScenario,
   version : String,
-) -> Json {
+) -> (Json, @scpi.Report) {
   let prefix = scenario.id + "/"
   let plan = @scpi.Plan::parse(scenario.plan[:])
   let trace = @scpi.Trace::parse(
@@ -192,7 +195,7 @@ async fn demo_case_report(
     session.get("responses_recorded") == Some(Json(scenario.responses)) else {
     raise UsageError("unexpected session metadata for " + scenario.id)
   }
-  Json::object(
+  let row = Json::object(
     Map([
       ("id", Json(scenario.id)),
       ("expected_exit", Json(scenario.status)),
@@ -201,14 +204,22 @@ async fn demo_case_report(
       ("trace", Json(prefix + "trace.json")),
     ]),
   )
+  (row, report)
 }
 
 ///|
-async fn demo_report(read : JobReader, version : String) -> (Json, String) {
+async fn demo_report(
+  read : JobReader,
+  version : String,
+  format : String,
+) -> (Json, String, String) {
+  let results = []
   let rows = []
   let cases = []
   for scenario in demo_scenarios() {
-    rows.push(demo_case_report(read, scenario, version))
+    let (row, report) = demo_case_report(read, scenario, version)
+    rows.push(row)
+    results.push((scenario, report))
     cases.push({
       name: scenario.id,
       issue: None,
@@ -217,13 +228,17 @@ async fn demo_report(read : JobReader, version : String) -> (Json, String) {
   }
   let summary = Json::object(
     Map([
-      ("format", Json(DEMO_FORMAT)),
+      ("format", Json(format)),
       ("tool_version", Json(version)),
       ("passed", Json(rows.length())),
       ("cases", Json::array(rows)),
     ]),
   )
-  (summary, junit_suite("MoonSCPI native reviewer demo", cases))
+  (
+    summary,
+    junit_suite("MoonSCPI native reviewer demo", cases),
+    demo_html(version, results),
+  )
 }
 
 ///|
@@ -235,13 +250,14 @@ async fn reviewer_demo(folder : String) -> Int32 {
   }
   let files = Map([])
   let read = job_reader(folder)
-  let (report, junit) = demo_report(
+  let (report, junit, html) = demo_report(
     (name, limit) => {
       let bytes = read(name, limit)
       files[name] = bytes
       bytes
     },
     VERSION,
+    DEMO_FORMAT,
   )
   let summary_bytes = json_bytes(report)
   let junit_bytes = @utf8.encode(junit[:])
@@ -249,6 +265,9 @@ async fn reviewer_demo(folder : String) -> Int32 {
   write_file_atomically(folder + "/junit.xml", junit_bytes)
   files["summary.json"] = summary_bytes
   files["junit.xml"] = junit_bytes
+  let page = @utf8.encode(html[:])
+  write_file_atomically(folder + "/index.html", page)
+  files["index.html"] = page
   let records = []
   for path, bytes in files {
     records.push({ path, size: bytes.length(), digest: sha256(bytes[:]), })
@@ -268,17 +287,32 @@ async fn reviewer_demo(folder : String) -> Int32 {
 async fn verify_reviewer_demo(folder : String) -> Int32 {
   let read = job_reader(folder)
   let marker = read("manifest.json", 131072)
-  let manifest = EvidenceManifest::parse(
-    @utf8.decode(marker[:]),
-    format=DEMO_FORMAT,
-  )
+  let text = @utf8.decode(marker[:])
+  let format = match @json.parse(text[:], reject_duplicate_keys=true) {
+    { "format": String(name), .. } if name == LEGACY_DEMO_FORMAT =>
+      LEGACY_DEMO_FORMAT
+    _ => DEMO_FORMAT
+  }
+  let manifest = EvidenceManifest::parse(text, format~)
   let files = Map([("manifest.json", marker)])
   let capture : JobReader = (name, limit) => {
     let bytes = read(name, limit)
     files[name] = bytes
     bytes
   }
-  let (report, junit) = demo_report(capture, manifest.tool_version)
+  let (report, junit, html) = demo_report(
+    capture,
+    manifest.tool_version,
+    format,
+  )
+  if format == DEMO_FORMAT {
+    verify_job_artifact(
+      capture,
+      "index.html",
+      @utf8.encode(html[:]),
+      subject="demo",
+    )
+  }
   verify_job_artifact(
     capture,
     "summary.json",

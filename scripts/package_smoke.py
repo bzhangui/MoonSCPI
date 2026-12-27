@@ -395,6 +395,9 @@ test "handover counts retain interrupted sessions" {
                        cwd=consumer, env=env, check=True, timeout=480)
         if args.evidence:
             summary = json.loads((artifacts / "reviewer-demo" / "summary.json").read_bytes())
+            assert summary["format"] == "moonscpi-review-demo-v2"
+            assert (artifacts / "reviewer-demo" / "index.html").is_file()
+            delivery["review_format"] = summary["format"]
             buffered = json.loads((artifacts / "buffered-readings" / "session" / "report.json").read_bytes())
             configured = json.loads((artifacts / "configuration-work-order" / "summary.json").read_bytes())
             multi_bench = json.loads((artifacts / "multi-bench" / "summary.json").read_bytes())
@@ -499,7 +502,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "examples/gate-baseline.json", "examples/approved-baseline.sha256",
         "examples/tolerances.json", "docs/replay-and-compare.md",
         "examples/batch-three-boards.json", "docs/batch.md", "docs/e36300.md", "scripts/integration.py",
-        "cmd/moonscpi/review_demo.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
+        "cmd/moonscpi/review_demo.mbt", "cmd/moonscpi/review_page.mbt", "docs/reviewer-demo.md", "scripts/package_smoke.py",
         "examples/dmm-buffered.json", "examples/simulator-dmm.json", "docs/buffered-readings.md",
         "configuration.mbt", "cmd/moonscpi/config_demo.mbt", "docs/configuration-work-order.md",
         "bench.mbt", "native/bench_capture.mbt", "cmd/moonscpi/bench_evidence.mbt",
