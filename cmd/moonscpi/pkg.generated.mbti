@@ -34,6 +34,10 @@ type CatalogRequest
 
 type ConfigDemoCase
 
+type ConfirmationAction
+
+type ConfirmationPlan
+
 type DemoDmmBehavior
 
 type DemoScenario

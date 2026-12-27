@@ -26,12 +26,16 @@ fn lot_setup(
   let plan = screen_plan(raw)
   guard !plan.windows.is_empty() &&
     raw is Object(fields) &&
-    (fields.contains("retest_of") || fields.contains("recovery_of")) ==
+    (
+      fields.contains("retest_of") ||
+      fields.contains("recovery_of") ||
+      fields.contains("confirmation_of")
+    ) ==
     (earliest > 0.0) &&
     earliest.is_finite() &&
     earliest >= 0.0 else {
     raise UsageError(
-      "lot requires a v2 plan; use lot-retest or lot-recover for a linked plan",
+      "lot requires a v2 plan; use lot-retest, lot-confirm-start or lot-recover for a linked plan",
     )
   }
   let baseline = parse_ready(ready)

@@ -8,20 +8,16 @@ fn close_lots(locks : Array[@fs.File]) -> Unit {
 }
 
 ///|
-async fn lot_chain(
+async fn load_lot_history(
   args : ArrayView[String],
-  target : String,
-  verify~ : Bool = false,
-  diagnose~ : Bool = false,
-  precheck~ : (String, String)? = None,
-) -> Int32 {
+  locks : Array[@fs.File],
+  diagnose~ : Bool,
+) -> (Array[RecoveryLot], Array[@scpi.RecoveryHistory]) {
   guard args.length() >= 2 && args.length() <= 18 && args.length() % 2 == 0 else {
     raise UsageError(
       "provide original DIR PIN followed by up to eight recovery DIR PIN pairs",
     )
   }
-  let locks = []
-  defer close_lots(locks)
   let lots : Array[RecoveryLot] = []
   for i in 0..<(args.length() / 2) {
     let root = args[i * 2]
@@ -46,6 +42,21 @@ async fn lot_chain(
   guard last.state.stopped == rows.iter().any(r => r.next_sample is Some(_)) else {
     raise UsageError("inconsistent lot stop and outstanding positions")
   }
+  (lots, rows)
+}
+
+///|
+async fn lot_chain(
+  args : ArrayView[String],
+  target : String,
+  verify~ : Bool = false,
+  diagnose~ : Bool = false,
+  precheck~ : (String, String)? = None,
+) -> Int32 {
+  let locks = []
+  defer close_lots(locks)
+  let (lots, rows) = load_lot_history(args, locks, diagnose~)
+  let last = lots[lots.length() - 1]
   if precheck is Some((ready, approved)) {
     guard last.state.stopped else {
       raise UsageError("cannot extend a completed lot")

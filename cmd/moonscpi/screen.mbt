@@ -25,6 +25,11 @@ fn screen_plan(value : Json) -> ScreenPlan raise {
         raise UsageError("invalid recovery source digest")
       }
       fields.push("recovery_of")
+    } else if value is Object(items) && items.contains("confirmation_of") {
+      guard items["confirmation_of"] is String(parent) && valid_sha256(parent) else {
+        raise UsageError("invalid confirmation digest")
+      }
+      fields.push("confirmation_of")
     }
   }
   let f = job_fields(value, fields, "screen plan")

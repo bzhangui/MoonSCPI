@@ -1,8 +1,13 @@
 ///|
-const VERSION = "0.26.0"
+const VERSION = "0.27.0"
 
 ///|
 const HELP =
+  #|moonscpi lot-confirm-plan MODE DIR PIN [RECOVERY PIN ...]
+  #|moonscpi lot-confirm-start MODE READY READY_PIN NEW_DIR DIR PIN [RECOVERY PIN ...]
+  #|moonscpi lot-confirm-report MODE NEW_DIR CONFIRM PIN DIR PIN [RECOVERY PIN ...]
+  #|moonscpi lot-confirm-verify MODE REPORT_DIR CONFIRM PIN DIR PIN [RECOVERY PIN ...]
+  #|  MODE: review (REVIEW only) or alerts (REVIEW then WATCH)
   #|moonscpi lot-diagnose NEW_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-diagnose-verify RESULT_DIR DIR PIN [RECOVERY PIN ...]
   #|moonscpi lot-chain NEW_DIR DIR PIN [RECOVERY PIN ...]
@@ -231,6 +236,14 @@ async fn run(args : ArrayView[String]) -> Int32 {
       line("moonscpi " + VERSION)
       0
     }
+    ["lot-confirm-plan", mode, .. pairs] =>
+      lot_confirmation(pairs, mode, Preview)
+    ["lot-confirm-start", mode, ready, approved, target, .. pairs] =>
+      lot_confirmation(pairs, mode, Start(ready, approved, target))
+    ["lot-confirm-report", mode, target, folder, pin, .. pairs] =>
+      lot_confirmation(pairs, mode, Report(target, folder, pin, false))
+    ["lot-confirm-verify", mode, target, folder, pin, .. pairs] =>
+      lot_confirmation(pairs, mode, Report(target, folder, pin, true))
     ["lot-diagnose", target, .. pairs] =>
       lot_chain(pairs, target, diagnose=true)
     ["lot-diagnose-verify", target, .. pairs] =>
