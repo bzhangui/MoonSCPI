@@ -104,3 +104,85 @@ test "comparing buffered and repeated readings or different buffer sizes require
     assert_true(diff.to_json().stringify().contains("acquisition_changed"))
   }
 }
+
+///|
+test "comparison respects inclusive decimal tolerances without hiding a real change" {
+  let plan = voltage_plan("READ?")
+  let tol = @moonscpi.Tolerances::parse("{\"V\":0.001}")
+  for (a, b) in [(5.0, 5.001), (5.001, 5.0), (-5.0, -5.001)] {
+    let diff = plan.compare_readings(
+      plan,
+      [point(0, a)][:],
+      [point(0, b)][:],
+      tol,
+    )
+    assert_eq(diff.within_tolerance, 1)
+  }
+  for (a, b) in [(5.0, 5.001000000000001), (0.0, 0.0010000000000000002)] {
+    let diff = plan.compare_readings(
+      plan,
+      [point(0, a)][:],
+      [point(0, b)][:],
+      tol,
+    )
+    assert_eq(diff.beyond_tolerance, 1)
+  }
+  let exact = @moonscpi.Tolerances::exact()
+  assert_eq(
+    plan.compare_readings(
+      plan,
+      [point(0, 5.0)][:],
+      [point(0, 5.000000000000001)][:],
+      exact,
+    ).beyond_tolerance,
+    1,
+  )
+}
+
+///|
+test "waveforms with different wire encodings or scaling conventions are incomparable" {
+  let text =
+    #|{"name":"scope","steps":[{"kind":"waveform","name":"voltage","query":":WAV:DATA?","preamble":":WAV:PRE?","unit":"V","encoding":"u8"}]}
+  let plan = @moonscpi.Plan::parse(text)
+  let samples = [point(0, 0.02, time=Some(0.0))]
+  let tol = @moonscpi.Tolerances::exact()
+  assert_eq(plan.compare_readings(plan, samples[:], samples[:], tol).stable, 1)
+  for
+    other in [
+      text.replace_all(old="u8", new="i8"),
+      text.replace_all(old="u8", new="i16be"),
+      text.replace_all(
+        old="\"steps\"",
+        new="\"profile\":\"rigol-ds1000z\",\"steps\"",
+      ),
+    ] {
+    let diff = plan.compare_readings(
+      @moonscpi.Plan::parse(other[:]),
+      samples[:],
+      samples[:],
+      tol,
+    )
+    assert_eq(diff.incomparable, 1)
+    assert_true(diff.to_json().stringify().contains("acquisition_changed"))
+  }
+}
+
+///|
+test "decimal comparison also handles scientific notation and opposite signs" {
+  let plan = voltage_plan("READ?")
+  for
+    (t, a, b) in [
+      ("1e-10", 1.0e-8, 1.01e-8),
+      ("1e24", 4.0e24, 5.0e24),
+      ("0.3", -0.1, 0.2),
+    ] {
+    let limit = "{\"V\":" + t + "}"
+    let diff = plan.compare_readings(
+      plan,
+      [point(0, a)][:],
+      [point(0, b)][:],
+      @moonscpi.Tolerances::parse(limit[:]),
+    )
+    assert_eq(diff.within_tolerance, 1)
+  }
+}

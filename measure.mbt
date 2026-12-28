@@ -50,6 +50,9 @@ fn finite(text : StringView, context : String) -> Double raise ScpiError {
   guard !number.is_nan() && !number.is_inf() else {
     raise MeasurementError(context + ": response is not finite")
   }
+  guard !rounded_to_zero(number, text) else {
+    raise MeasurementError(context + ": numeric response underflow")
+  }
   number
 }
 

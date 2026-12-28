@@ -197,3 +197,40 @@ test "buffered steps require an explicit integer sample count and a non-profile 
     assert_true(parsed is Err(@moonscpi.PlanError(_)))
   }
 }
+
+///|
+test "SCPI responses cannot silently turn an out-of-range nonzero value into zero" {
+  let text =
+    #|{"name":"low current","steps":[{"kind":"scalar","name":"leak","query":"READ?","min":0,"max":0}]}
+  let plan = @moonscpi.Plan::parse(text)
+  let r = plan.requests()
+  for
+    (data, expected) in [
+      (b"1e-450\n", 1),
+      (b"-2e-9999\n", 1),
+      (b"0.00E-999\n", 0),
+      (b"-0\n", 0),
+      (b"5e-324\n", 2),
+    ] {
+    let report = plan.evaluate({
+      exchanges: [
+        { request: r[0], bytes: b"ACME,Meter\n", },
+        { request: r[1], bytes: data, },
+      ],
+      failure: None,
+    })
+    assert_eq(report.status(), expected)
+  }
+}
+
+///|
+test "nonzero plan bounds and tolerances below Double range are rejected" {
+  let text =
+    #|{"name":"meter","steps":[{"kind":"scalar","name":"voltage","query":"READ?","min":1e-450}]}
+  let result = Ok(@moonscpi.Plan::parse(text)) catch { e => Err(e) }
+  assert_true(result is Err(@moonscpi.PlanError(_)))
+  let tol = Ok(@moonscpi.Tolerances::parse("{\"V\":-1e-999}")) catch {
+    e => Err(e)
+  }
+  assert_true(tol is Err(@moonscpi.PlanError(_)))
+}

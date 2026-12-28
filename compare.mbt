@@ -11,7 +11,11 @@ pub fn Tolerances::exact() -> Tolerances {
 ///|
 /// Read absolute tolerance by unit. Omitted units compare exactly.
 pub fn Tolerances::parse(text : StringView) -> Tolerances raise ScpiError {
-  let value = @json.parse(text, reject_duplicate_keys=true) catch {
+  let value = @json.parse(
+    text,
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     error => raise PlanError(error.to_string())
   }
   let fields = object(value, "tolerances")
@@ -22,7 +26,8 @@ pub fn Tolerances::parse(text : StringView) -> Tolerances raise ScpiError {
   for unit, entry in fields {
     guard unit.length() <= 240 &&
       unit.iter().all(char => char.to_int() >= 32 && char.to_int() != 127) &&
-      entry is Number(tolerance, repr=_) &&
+      entry is Number(tolerance, repr~) &&
+      !(repr is Some(raw) && rounded_to_zero(tolerance, raw[:])) &&
       tolerance >= 0.0 &&
       !tolerance.is_inf() else {
       raise PlanError(
@@ -94,6 +99,65 @@ fn ReadingsDiff::skip(
 }
 
 ///|
+// Align the shortest round-trip decimal representations only at the
+// floating-point boundary. No fixed epsilon is added to an instrument limit.
+fn decimal_parts(value : Double) -> (@bigint.BigInt, Int32) {
+  let mut n = @bigint.BigInt::from_int(0)
+  let ten = @bigint.BigInt::from_int(10)
+  let mut scale = 0
+  let mut fraction = false
+  let mut exponent = false
+  let mut sign = 1
+  let mut power = 0
+  for c in value.abs().to_string() {
+    match c {
+      '.' => fraction = true
+      'e' | 'E' => exponent = true
+      '+' => ()
+      '-' => sign = -1
+      _ if exponent => power = power * 10 + (c.to_int() - 48)
+      _ => {
+        n = n * ten + @bigint.BigInt::from_int(c.to_int() - 48)
+        if fraction {
+          scale += 1
+        }
+      }
+    }
+  }
+  (if value < 0.0 { -n } else { n }, sign * power - scale)
+}
+
+///|
+fn outside_tolerance(
+  a : Double,
+  b : Double,
+  distance : Double,
+  limit : Double,
+) -> Bool {
+  if limit == 0.0 || distance == 0.0 {
+    return distance > limit
+  }
+  // The fast path excludes values too far apart for representation error.
+  let magnitude = a.abs().max(b.abs()).max(limit)
+  if (distance - limit).abs() > magnitude * 1.0e-15 {
+    return distance > limit
+  }
+  let (x, ex) = decimal_parts(a)
+  let (y, ey) = decimal_parts(b)
+  let (t, et) = decimal_parts(limit)
+  let common = ex.min(ey).min(et)
+  let ten = @bigint.BigInt::from_int(10)
+  fn align(n : @bigint.BigInt, e : Int32) -> @bigint.BigInt {
+    if e == common {
+      n
+    } else {
+      n * ten.pow(@bigint.BigInt::from_int(e - common))
+    }
+  }
+  (align(x, ex) - align(y, ey)).abs() > align(t, et)
+}
+
+///|
 fn ReadingsDiff::compare_pair(
   self : ReadingsDiff,
   before : Reading,
@@ -118,7 +182,12 @@ fn ReadingsDiff::compare_pair(
     return
   }
   let verdict_changed = before.passed != after.passed
-  let exceeds = delta.abs() > tolerance
+  let exceeds = outside_tolerance(
+    before.value,
+    after.value,
+    delta.abs(),
+    tolerance,
+  )
   if verdict_changed {
     self.verdict_changes += 1
   }
@@ -147,15 +216,29 @@ fn ReadingsDiff::compare_pair(
 }
 
 ///|
-fn Plan::step_queries(self : Plan) -> Map[String, (String, String?, Int32?)] {
+#derive(Eq)
+priv enum Acquisition {
+  Repeated
+  Buffered(Int32)
+  Wave(Encoding, Bool)
+}
+
+///|
+fn Plan::step_queries(
+  self : Plan,
+) -> Map[String, (String, String?, Acquisition)] {
   let commands = Map([])
   for item in self.steps {
     match item.step {
       Scalar(name~, query~, samples~, ..) if item.buffered =>
-        commands[name] = (query, None, Some(samples))
-      Scalar(name~, query~, ..) => commands[name] = (query, None, None)
-      Waveform(name~, query~, preamble~, ..) =>
-        commands[name] = (query, Some(preamble), None)
+        commands[name] = (query, None, Buffered(samples))
+      Scalar(name~, query~, ..) => commands[name] = (query, None, Repeated)
+      Waveform(name~, query~, preamble~, encoding~, ..) =>
+        commands[name] = (
+          query,
+          Some(preamble),
+          Wave(encoding, self.profile is Some(Rigol)),
+        )
     }
   }
   commands
@@ -163,8 +246,8 @@ fn Plan::step_queries(self : Plan) -> Map[String, (String, String?, Int32?)] {
 
 ///|
 fn command_difference(
-  before : (String, String?, Int32?)?,
-  after : (String, String?, Int32?)?,
+  before : (String, String?, Acquisition)?,
+  after : (String, String?, Acquisition)?,
 ) -> String? {
   if before == after {
     None

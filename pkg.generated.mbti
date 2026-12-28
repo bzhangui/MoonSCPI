@@ -156,7 +156,7 @@ pub fn Decoder::new(Mode) -> Self
 pub fn Decoder::received(Self) -> Int32
 pub fn Decoder::wire(Self) -> Bytes
 
-#derive(@debug.Debug)
+#derive(Eq, @debug.Debug)
 pub(all) enum Encoding {
   U8
   I8

@@ -12,7 +12,7 @@ pub fn Limits::contains(self : Limits, n : Double) -> Bool {
 }
 
 ///|
-#derive(@debug.Debug)
+#derive(Eq, @debug.Debug)
 pub(all) enum Encoding {
   U8
   I8
@@ -160,6 +160,23 @@ fn query_text(
 }
 
 ///|
+// A nonzero decimal mantissa must not silently pass a zero limit.
+fn rounded_to_zero(value : Double, text : StringView) -> Bool {
+  if value != 0.0 {
+    return false
+  }
+  for c in text {
+    if c is ('e' | 'E') {
+      break
+    }
+    if c >= '1' && c <= '9' {
+      return true
+    }
+  }
+  false
+}
+
+///|
 fn optional_bound(
   fields : Map[String, Json],
   key : String,
@@ -167,8 +184,9 @@ fn optional_bound(
 ) -> Double? raise ScpiError {
   match fields.get(key) {
     None => None
-    Some(Number(value, repr=_)) if !value.is_inf() && !value.is_nan() =>
-      Some(value)
+    Some(Number(value, repr~)) if !value.is_inf() &&
+      !value.is_nan() &&
+      !(repr is Some(raw) && rounded_to_zero(value, raw[:])) => Some(value)
     _ => raise PlanError(path + "." + key + " must be a finite number")
   }
 }
@@ -280,7 +298,11 @@ fn read_step(
 ///|
 /// Parse and validate the whole plan before attempting instrument I/O.
 pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
-  let root = @json.parse(text, reject_duplicate_keys=true) catch {
+  let root = @json.parse(
+    text,
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     error => raise PlanError(error.to_string())
   }
   let fields = object(root, "plan")
