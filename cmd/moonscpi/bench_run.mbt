@@ -56,7 +56,7 @@ async fn check_baseline_board(
   location : String,
 ) -> Unit {
   let location = location + "/" + board.id
-  let report = archive.plan.evaluate(archive.read_trace(board))
+  let report = archive.read_session(board).1
   guard report.status() == 0 else {
     raise UsageError("approved baseline measurement must pass: " + location)
   }

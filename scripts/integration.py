@@ -495,6 +495,13 @@ def check_batch(binary, artifacts, root):
 def check_batch_replay(binary, root, source, expected):
     recorded = root / "recorded"
     shutil.copytree(source, recorded)
+    session = recorded / "board-002" / "session.json"
+    payload = session.read_bytes()
+    wrong = dict(json.loads(payload), identity="different instrument")
+    session.write_text(json.dumps(wrong), encoding="utf-8")
+    result = call(binary, "batch-replay", recorded, root / "inconsistent", status=1)
+    assert "inconsistent session metadata: board-002/session.json" in result.stderr
+    session.write_bytes(payload)
     # Later edits to a saved verdict must not change raw-data replay.
     (recorded / "board-002" / "report.json").write_text("{}", encoding="utf-8")
     stale = dict(expected, status=0, passed=3)
@@ -1345,6 +1352,26 @@ def check_reviewer_demo(binary, artifacts, root, version):
     page_path.write_bytes(original)
     marker.write_bytes(saved)
     print("PASS offline demo page: five waveform points, 17 local links, rehashed edit rejected")
+    # Metadata must agree with replay even when a copy was re-indexed.
+    session_file = verify_dir / "dmm" / "session.json"
+    session_data = session_file.read_bytes()
+    for change in ({"identity": "OTHER,DMM,1,0"}, {"failure": "invented"},
+                   {"finished_unix_ms": 0}, {"started_unix_ms": None},
+                   {"started_unix_ms": 0.5}, {"responses_recorded": 0}):
+        changed = json.loads(session_data)
+        changed.update(change)
+        session_file.write_text(json.dumps(changed), encoding="utf-8")
+        meta = json.loads(saved)
+        entry = next(row for row in meta["files"] if row["path"] == "dmm/session.json")
+        payload = session_file.read_bytes()
+        entry.update(size=len(payload), sha256=hashlib.sha256(payload).hexdigest())
+        marker.write_text(json.dumps(meta), encoding="utf-8")
+        error = call(binary, "demo-verify", verify_dir, status=1)
+        assert "inconsistent session metadata: dmm/session.json" in error.stderr
+    session_file.write_bytes(session_data)
+    marker.write_bytes(saved)
+    assert json.loads(call(binary, "demo-verify", verify_dir).stdout) == summary
+    print("PASS session cross-check: six re-indexed edits rejected, original restored")
     path = verify_dir / "power" / "report.csv"
     data = path.read_bytes()
     path.write_bytes(b"!" + data[1:])

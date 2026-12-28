@@ -5,6 +5,8 @@ struct BatchArchive {
   plan_source : String
   batch : @scpi.Batch
   batch_source : String
+  mode : String
+  version : String
   timeout_ms : Int32
 }
 
@@ -49,7 +51,11 @@ async fn BatchArchive::load_from(
   let batch_source = read("batch.json", 65536)
   let plan = @scpi.Plan::parse(plan_source[:])
   let batch = @scpi.Batch::parse(batch_source[:])
-  guard marker.get("timeout_ms") is Some(Number(timeout, repr=_)) &&
+  guard marker.get("mode") is Some(String(mode)) &&
+    (mode == "capture" || mode == "replay") &&
+    marker.get("tool_version") is Some(String(version)) &&
+    !version.is_empty() &&
+    marker.get("timeout_ms") is Some(Number(timeout, repr=_)) &&
     timeout >= 1.0 &&
     timeout <= 60000.0 &&
     timeout.to_int().to_double() == timeout &&
@@ -74,19 +80,23 @@ async fn BatchArchive::load_from(
     plan_source,
     batch,
     batch_source,
+    version,
+    mode,
     timeout_ms: timeout.to_int(),
   }
 }
 
 ///|
-async fn BatchArchive::read_trace(
+async fn BatchArchive::read_session(
   self : BatchArchive,
   board : @scpi.Board,
-) -> @scpi.Trace {
+) -> (@scpi.Trace, @scpi.Report) {
   let folder = "board-" + board.id
   let marker = folder + "/session.json"
-  ignore(
-    parse_marker((self.read)(marker, 2097152), marker, "moonscpi-session-v1"),
+  let session = parse_marker(
+    (self.read)(marker, 2097152),
+    marker,
+    "moonscpi-session-v1",
   )
   let snapshot = (self.read)(folder + "/plan.json", 131072)
   guard snapshot == self.plan_source else {
@@ -95,7 +105,19 @@ async fn BatchArchive::read_trace(
     )
   }
   let data = (self.read)(folder + "/trace.json", 12582912)
-  @scpi.Trace::parse(data[:])
+  let trace = @scpi.Trace::parse(data[:])
+  let report = self.plan.evaluate(trace)
+  verify_session(
+    session,
+    marker,
+    report,
+    version=self.version,
+    mode=self.mode,
+    planned=self.plan.requests().length(),
+    recorded=trace.exchanges.length(),
+    timeout_ms=self.timeout_ms,
+  )
+  (trace, report)
 }
 
 ///|
@@ -111,8 +133,7 @@ async fn replay_batch(source_path : String, target : String) -> Int32 {
   let results = []
   let planned = source.plan.requests().length()
   for board in source.batch.boards {
-    let trace = source.read_trace(board)
-    let report = source.plan.evaluate(trace)
+    let (trace, report) = source.read_session(board)
     let session = open_archive(
       target + "/board-" + board.id,
       source.plan_source,

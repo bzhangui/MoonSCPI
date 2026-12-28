@@ -187,14 +187,16 @@ async fn demo_case_report(
     prefix + "session.json",
     "moonscpi-session-v1",
   )
-  guard session.get("tool_version") == Some(Json(version)) &&
-    session.get("mode") == Some(Json("capture")) &&
-    session.get("status") == Some(Json(scenario.status)) &&
-    session.get("timeout_ms") == Some(Json(DEMO_TIMEOUT)) &&
-    session.get("queries_planned") == Some(Json(plan.requests().length())) &&
-    session.get("responses_recorded") == Some(Json(scenario.responses)) else {
-    raise UsageError("unexpected session metadata for " + scenario.id)
-  }
+  verify_session(
+    session,
+    prefix + "session.json",
+    report,
+    version~,
+    mode="capture",
+    planned=plan.requests().length(),
+    recorded=trace.exchanges.length(),
+    timeout_ms=DEMO_TIMEOUT,
+  )
   let row = Json::object(
     Map([
       ("id", Json(scenario.id)),

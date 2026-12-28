@@ -179,9 +179,7 @@ async fn trend_jobs(paths : ArrayView[String], catalog : String) -> Int32 {
           _ => point.errors += 1
         }
         if row.status != 1 {
-          point.observe(
-            batch.plan.evaluate(batch.read_trace(batch.batch.boards[offset])),
-          )
+          point.observe(batch.read_session(batch.batch.boards[offset]).1)
         }
       }
     }

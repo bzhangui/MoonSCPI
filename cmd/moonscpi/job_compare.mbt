@@ -116,8 +116,8 @@ async fn compare_job_group(
     if reason is None &&
       old_board is Some(old_board) &&
       new_board is Some(new_board) {
-      let old_report = previous.plan.evaluate(previous.read_trace(old_board))
-      let new_report = current.plan.evaluate(current.read_trace(new_board))
+      let old_report = previous.read_session(old_board).1
+      let new_report = current.read_session(new_board).1
       if old_report.configuration_issue(new_report) is Some((reason, names)) {
         rows.push(
           job_diff_row(

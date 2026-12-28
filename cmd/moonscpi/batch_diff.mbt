@@ -34,7 +34,7 @@ async fn BatchArchive::board_report(
   board : @scpi.Board?,
 ) -> @scpi.Report? {
   match board {
-    Some(board) => Some(self.plan.evaluate(self.read_trace(board)))
+    Some(board) => Some(self.read_session(board).1)
     None => None
   }
 }

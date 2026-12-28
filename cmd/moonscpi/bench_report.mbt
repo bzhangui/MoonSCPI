@@ -151,7 +151,7 @@ async fn derive_job_report(
     }
     let rows = []
     for board in current.batch.boards {
-      let trace = current.read_trace(board)
+      let (trace, _) = current.read_session(board)
       let comparison = comparisons[board.id.to_lower()]
       let (status, outcome, reason) = assess_job_board(
         group.approval.selector.instrument,

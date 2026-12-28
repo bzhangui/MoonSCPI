@@ -96,3 +96,41 @@ async fn RunArchive::finish(
   // A complete manifest is the marker that all evidence files were written.
   publish_manifest(self.directory, self.path, "session.json", manifest)
 }
+
+///|
+/// Files can move between machines. Check chronology within a session only.
+fn valid_session_time(value : Double) -> Bool {
+  value >= 0.0 &&
+  value <= 9007199254740991.0 &&
+  value.to_int64().to_double() == value
+}
+
+///|
+fn verify_session(
+  session : Map[String, Json],
+  path : String,
+  report : @scpi.Report,
+  version~ : String,
+  mode~ : String,
+  planned~ : Int32,
+  recorded~ : Int32,
+  timeout_ms~ : Int32,
+) -> Unit raise UsageError {
+  guard session.get("started_unix_ms") is Some(Number(start, repr=_)) &&
+    session.get("finished_unix_ms") is Some(Number(finish, repr=_)) &&
+    valid_session_time(start) &&
+    valid_session_time(finish) &&
+    finish >= start &&
+    session.get("tool_version") == Some(Json(version)) &&
+    session.get("mode") == Some(Json(mode)) &&
+    session.get("identity") ==
+    Some(report.identity.map(s => Json(s)).unwrap_or(Json::null())) &&
+    session.get("failure") ==
+    Some(report.failure.map(s => Json(s)).unwrap_or(Json::null())) &&
+    session.get("status") == Some(Json(report.status())) &&
+    session.get("timeout_ms") == Some(Json(timeout_ms)) &&
+    session.get("queries_planned") == Some(Json(planned)) &&
+    session.get("responses_recorded") == Some(Json(recorded)) else {
+    raise UsageError("inconsistent session metadata: " + path)
+  }
+}
