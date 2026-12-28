@@ -29,6 +29,8 @@ moon run --release --target native cmd/moonscpi -- demo-verify review-output
 
 **v0.29.0 升级说明**　使用 rc3 编译。通过构造函数及方法使用 `Plan`、`Decoder` 和 `Tolerances`。内部类型 `ConfigurationCheck`、`Profile` 和 `PlannedStep` 不再可从包外引用。新版演示目录使用 v2 格式，保留 v1 的离线验证入口。
 
+**v0.29.1 修正**　复核演示与批次时，逐条检查会话身份、故障信息、查询计数和时间顺序。非零数值下溢为零会报错。读数对比在容差边界按 Double 的最短往返十进制表示计算，5.000 V 与 5.001 V 在 0.001 V 容差内，零容差仍要求数值相等。改变波形编码或缩放约定会报告 `acquisition_changed`。使用旧版生成的对比包如果涉及这些边界，需保留原件并从原始会话重新生成对比结果。
+
 ## 构建和复现
 
 需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc3+59b6157b9`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。
@@ -50,9 +52,35 @@ python scripts/integration.py
 | [直流电源](examples/power.json) | 读回 4.98 V 和 0.25 A。异常测试把电流改成 0.80 A，CSV 保留两项读数，进程返回 2 |
 | [Keysight E36300 通道读回](examples/keysight-e36300.json) | 按型号核验身份，查询指定通道的电压和电流，归档同一次运行的计划、读数、判定和原始响应 |
 
+## 在 MoonBit 项目中使用库
+
+在独立项目根目录运行 `moon add bzhangui/moonscpi`，在示例包的 `moon.pkg` 中添加测试导入 `import { "bzhangui/moonscpi" @scpi, } for "test"`。用于正式代码时去掉 `for "test"`。下面的 `meter_test.mbt` 直接用原始响应验证电压读数，无需网络和仪器。
+
+```moonbit
+///|
+test "replay one voltage" {
+  let text =
+    #|{"name":"meter","steps":[{"kind":"scalar","name":"V","query":"READ?","min":4.9,"max":5.1}]}
+  let plan = @scpi.Plan::parse(text)
+  let requests = plan.requests()
+  let trace : @scpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"ACME,Meter,1,1.0\n", },
+      { request: requests[1], bytes: b"5.001\n", },
+    ],
+    failure: None,
+  }
+  let report = plan.evaluate(trace)
+  assert_eq(report.status(), 0)
+  assert_eq(report.readings[0].value, 5.001)
+}
+```
+
+运行 `moon test --target all` 验证库。将响应和读数断言中的 5.001 都改成 5.23 时，应将预期状态改成 `2`，读数仍会保留。若只使用命令行，在空目录执行 `moon install bzhangui/moonscpi/cmd/moonscpi --bin ./bin` 安装注册表最新版，运行 `./bin/moonscpi --version` 确认版本。
+
 ## 安装和使用
 
-在 v0.29.0 源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
+在源码目录执行 `moon install ./cmd/moonscpi --bin ./_build/bin` 可安装 CLI。将安装目录加入当前终端的 PATH 后执行下方命令。源码目录也支持使用 `moon run --target native cmd/moonscpi --` 后接相同参数。Windows 和 Linux 原生包由 CI 构建，可直接解压运行。已发布的版本以 [Mooncakes 版本页](https://mooncakes.io/docs/bzhangui/moonscpi)为准。
 
 安装或解压本版本后，可以直接运行七个内置仿真用例。Windows 在 PowerShell 中将命令名替换为 `./moonscpi.exe`，Linux 在解压目录使用 `./moonscpi`。
 

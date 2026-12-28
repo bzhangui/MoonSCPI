@@ -382,6 +382,12 @@ test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
 """)
+        # Compile the exact public example so imports and field accesses cannot drift.
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        examples = re.findall(r"^```moonbit\n(.*?)^```$", readme, re.M | re.S)
+        if len(examples) != 1:
+            raise ValueError("expected one executable MoonBit README example")
+        (consumer / "meter_wbtest.mbt").write_text(examples[0], encoding="utf-8")
         subprocess.run([compiler, "update"], cwd=consumer, env=env, check=True, timeout=600)
         subprocess.run([compiler, "test", "--target", "all", "--deny-warn", "-p", "smoke/consumer"],
                        cwd=consumer, env=env, check=True, timeout=180)
