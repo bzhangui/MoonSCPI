@@ -159,12 +159,18 @@ def replay_trails(base, run, pairs, trail):
         run(*cmd,code=1,error="output mismatch")
         target.write_bytes(raw)
         cases.append("changed-"+f)
+    # The original 22.4 mV sample differs from all four targets
+    # (21.8, 24, 18 and 20 mV), independently of clock resolution.
+    substitute = (base / "source/sample-3/round-1.zip").read_bytes()
     for name in ["source","interrupted","resume1","finish"]:
         target = base/name/"sample-1/round-1.zip"
         raw = target.read_bytes()
-        target.write_bytes((base/name/"before/round-1.zip").read_bytes())
-        run(*cmd,code=1,error="chain or plan mismatch")
-        target.write_bytes(raw)
+        assert substitute != raw, name
+        try:
+            target.write_bytes(substitute)
+            run(*cmd,code=1,error="chain or plan mismatch")
+        finally:
+            target.write_bytes(raw)
         cases.append("substituted-"+name)
     assert run(*cmd,code=2)==read(cmd[2]/"report.json")
     assert len(cases)==len(set(cases)) and len(cases)>=100

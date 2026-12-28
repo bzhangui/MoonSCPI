@@ -211,12 +211,19 @@ def check_confirmation(binary, root):
         f.write_bytes(original+b" ")
         reject("modified-"+file,"lot-confirm-verify",*params,error="output mismatch")
         f.write_bytes(original)
-    for name, slot in [("source","sample-3"),("mixed","sample-1")]:
+    # Change the reading, not just the slot. A reference and a 20 mV sample
+    # can produce identical ZIPs when the capture timings also match.
+    for name, slot, donor in [("source", "sample-3", "sample-4"),
+                              ("mixed", "sample-1", "sample-2")]:
         f = base / name / slot / "round-1.zip"
         original = f.read_bytes()
-        f.write_bytes((base / name / "before/round-1.zip").read_bytes())
-        reject("substituted-"+name, "lot-confirm-verify", *params, error="chain or plan mismatch")
-        f.write_bytes(original)
+        substitute = (base / name / donor / "round-1.zip").read_bytes()  # 24 mV
+        assert substitute != original, (name, slot, donor)
+        try:
+            f.write_bytes(substitute)
+            reject("substituted-"+name, "lot-confirm-verify", *params, error="chain or plan mismatch")
+        finally:
+            f.write_bytes(original)
     assert run("lot-confirm-verify", *params, code=2) == mixed
     assert len(set(cases)) == len(cases) and len(cases) >= 70
     replay_trails(base, run, pairs, trail)
