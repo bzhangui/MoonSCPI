@@ -87,6 +87,74 @@ fn scalar_list_from(
 }
 
 ///|
+// Compare affine waveforms in the same decimal representation as tolerances.
+// Align the gain, offset and limits once per waveform, never per sample.
+priv struct WaveScale {
+  gain : @bigint.BigInt
+  offset : @bigint.BigInt
+  exponent : Int32
+  lower : @bigint.BigInt?
+  upper : @bigint.BigInt?
+}
+
+///|
+fn WaveScale::new(
+  dy : Double,
+  oy : Double,
+  ry : Double,
+  rigol : Bool,
+  limits : Limits,
+) -> WaveScale {
+  let (gain, eg) = decimal_parts(dy)
+  let (origin, eo) = decimal_parts(oy)
+  let (reference, er) = decimal_parts(ry)
+  let lower = limits.lower.map(decimal_parts)
+  let upper = limits.upper.map(decimal_parts)
+  // Standard: raw * dy - ry * dy + oy. Rigol: raw * dy - ry * dy - oy * dy.
+  let (bias, eb) = if rigol { (-origin * gain, eo + eg) } else { (origin, eo) }
+  let mut common = eg.min(er + eg).min(eb)
+  if lower is Some((_, e)) {
+    common = common.min(e)
+  }
+  if upper is Some((_, e)) {
+    common = common.min(e)
+  }
+  {
+    gain: decimal_align(gain, eg, common),
+    offset: decimal_align(bias, eb, common) -
+    decimal_align(reference * gain, er + eg, common),
+    exponent: common,
+    lower: lower.map(x => decimal_align(x.0, x.1, common)),
+    upper: upper.map(x => decimal_align(x.0, x.1, common)),
+  }
+}
+
+///|
+fn WaveScale::resolve(
+  self : WaveScale,
+  raw : Int32,
+  limits : Limits,
+) -> (Double, Bool) raise ScpiError {
+  let exact = self.gain * @bigint.BigInt::from_int(raw) + self.offset
+  let passed = self.lower.map(n => exact >= n).unwrap_or(true) &&
+    self.upper.map(n => exact <= n).unwrap_or(true)
+  if self.lower is Some(n) && exact == n {
+    return (limits.lower.unwrap(), passed)
+  }
+  if self.upper is Some(n) && exact == n {
+    return (limits.upper.unwrap(), passed)
+  }
+  let text = exact.to_string() + "e" + self.exponent.to_string()
+  let corrected = @string.parse_double(text[:]) catch {
+    _ => raise MeasurementError("invalid scaled waveform value")
+  }
+  guard !corrected.is_inf() && !corrected.is_nan() else {
+    raise MeasurementError("waveform scaling overflow")
+  }
+  (corrected, passed)
+}
+
+///|
 fn wave_points(
   preamble : Exchange,
   block : Exchange,
@@ -144,6 +212,17 @@ fn wave_points(
   guard dx > 0.0 && dy != 0.0 else {
     raise MeasurementError(name + ": invalid waveform increment")
   }
+  // A conservative rounding bound selects decimal recomputation only. It
+  // never changes a limit. Include the input terms even under cancellation.
+  let scale = if limits.lower is None && limits.upper is None {
+    None
+  } else {
+    Some(WaveScale::new(dy, oy, ry, rigol, limits))
+  }
+  let span = dy.abs() * 65535.0 +
+    dy.abs() * ry.abs() +
+    (if rigol { dy.abs() * oy.abs() } else { oy.abs() })
+  let window = span * 4.0e-15 + 1.0e-319
   for index in 0..<count {
     let offset = index * width
     let a = payload[offset].to_int()
@@ -174,13 +253,22 @@ fn wave_points(
       !value.is_nan() else {
       raise MeasurementError(name + ": waveform scaling overflow")
     }
+    let (value, passed) = if scale is Some(decimal) &&
+      (
+        (limits.lower is Some(low) && (value - low).abs() <= window) ||
+        (limits.upper is Some(high) && (value - high).abs() <= window)
+      ) {
+      decimal.resolve(raw, limits)
+    } else {
+      (value, limits.contains(value))
+    }
     results.push({
       step: name,
       index,
       seconds: Some(seconds),
       value,
       unit,
-      passed: limits.contains(value),
+      passed,
     })
   }
 }
