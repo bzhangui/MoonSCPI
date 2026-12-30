@@ -47,7 +47,11 @@ fn matrix_id(
 
 ///|
 pub fn MatrixPlan::parse(text : StringView) -> MatrixPlan raise ScpiError {
-  let value = @json.parse(text, reject_duplicate_keys=true) catch {
+  let value = @json.parse(
+    text,
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     error => raise PlanError(error.to_string())
   }
   let data = object(value, "matrix")
@@ -105,7 +109,7 @@ pub fn MatrixPlan::parse(text : StringView) -> MatrixPlan raise ScpiError {
     guard fields.get("plan") is Some(Object(entries)) else {
       raise PlanError("matrix condition must include a bench plan: " + id)
     }
-    let plan = BenchPlan::parse(Json::object(entries).stringify()[:])
+    let plan = BenchPlan::from_tree(Json::object(entries))
     guard plan.roles
       .iter()
       .any(role => !role.plan.configuration_checks.is_empty()) else {

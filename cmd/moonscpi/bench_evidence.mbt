@@ -68,7 +68,11 @@ fn bench_read_proof(data : Bytes) -> BenchProof raise {
       raise UsageError("measurement before stable input")
     }
   }
-  let report = plan.evaluate(captures)
+  let report = if legacy_rounding(manifest.tool_version) {
+    plan.evaluate_legacy_archive(captures)
+  } else {
+    plan.evaluate(captures)
+  }
   reader.match_report("report.json", report.to_json())
   for file in manifest.files {
     guard reader.visited.contains(file.path) else {
@@ -304,4 +308,19 @@ async fn bench_gate(
   write_file_atomically(junit, @utf8.encode(xml[:]))
   line(message)
   status
+}
+
+///|
+// Only historical releases may use legacy arithmetic. Unknown versions
+// never trigger a fallback when verification fails.
+fn legacy_rounding(version : String) -> Bool {
+  if version == "0.29.1" || version == "0.29.2" {
+    return true
+  }
+  for minor in 0..<=29 {
+    if version == "0." + minor.to_string() + ".0" {
+      return true
+    }
+  }
+  false
 }

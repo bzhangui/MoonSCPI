@@ -33,6 +33,8 @@ moon run --release --target native cmd/moonscpi -- demo-verify review-output
 
 **v0.29.2 波形判定**　波形上下限均包含端点。例如原始码 120、参考码 100、增量 0.01 V、原点 4.9 V 时，结果为 5.1 V，恰好达到上限仍合格。临界点使用系数和限值的最短往返十进制表示，以整数精确比较，不放宽限值。支持通用和 Rigol 两种换算公式。[回归测试](waveform_limits_test.mbt)逐项验证 10 组参数的 2,560 个采样点，另覆盖负刻度、有符号波形和零边界。若旧归档包含受影响的临界点，请保留原始记录，用 `moonscpi replay plan.json trace.json` 重新判定并单独保存报告。旧版生成的判定和摘要可能与新结果不同。
 
+**v0.29.3 联动读数与容差**　压降按 V、mV 统一单位后比较两组均值，保留各自的样本数。纹波由原始码跨度和增量计算，直流偏置不影响峰峰值。按输入 Double 的最短往返十进制值进行整数运算，显示值才转换为 Double。例如 5.001 V 和 4,951 mV 的压降为 50 mV，上限 50 mV 时通过；从 20 mV 变到 30 mV，在 10 mV 容差内。仅修改合格限值不会改变波形电压。单机、联动和矩阵计划均拒绝下溢为零的非零限值。旧版演示和联动归档按记录的版本复核，重新测量请使用新版。运行 `moon test --target all` 可复现上述边界测试。
+
 ## 构建和复现
 
 需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc3+59b6157b9`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。

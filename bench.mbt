@@ -53,6 +53,7 @@ pub struct BenchMeasurement {
   status : Int32
   reason : String?
   priv sources : Array[BenchInput]
+  priv exact_mv : Millivolts?
 }
 
 ///|
@@ -93,9 +94,18 @@ fn bench_input(
 
 ///|
 pub fn BenchPlan::parse(text : StringView) -> BenchPlan raise ScpiError {
-  let value = @json.parse(text, reject_duplicate_keys=true) catch {
+  let value = @json.parse(
+    text,
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     error => raise PlanError(error.to_string())
   }
+  BenchPlan::from_tree(value)
+}
+
+///|
+fn BenchPlan::from_tree(value : Json) -> BenchPlan raise ScpiError {
   let fields = object(value, "bench plan")
   known(
     fields,
@@ -125,7 +135,7 @@ pub fn BenchPlan::parse(text : StringView) -> BenchPlan raise ScpiError {
       !roles.iter().any(role => role.name.to_lower() == name.to_lower()) else {
       raise PlanError("invalid or duplicate bench role: " + name)
     }
-    let plan = Plan::parse(source.stringify()[:])
+    let plan = Plan::from_tree(source)
     guard plan.expected_idn is Some(_) ||
       plan.expected_idn_prefix is Some(_) ||
       plan.profile is Some(_) else {
@@ -256,13 +266,13 @@ fn volts(row : Reading) -> Double {
 fn bench_voltages(
   source : BenchInput,
   measured : Map[String, (BenchCapture, Report)],
-) -> (CaptureWindow, Array[Double])? {
+) -> (CaptureWindow, Array[Reading])? {
   guard measured.get(source.role) is Some((capture, report)) &&
     capture.window is Some(window) &&
     report.status() != 1 else {
     return None
   }
-  let volts = report.readings.filter(row => row.step == source.step).map(volts)
+  let volts = report.readings.filter(row => row.step == source.step)
   if volts.is_empty() {
     None
   } else {
@@ -282,6 +292,7 @@ fn BenchMetric::measure(
   self : BenchMetric,
   measured : Map[String, (BenchCapture, Report)],
   max_window_ms : Int32,
+  legacy : Bool,
 ) -> BenchMeasurement {
   let sources = match self.operation {
     Drop(left, right) => [left, right]
@@ -303,8 +314,19 @@ fn BenchMetric::measure(
           }
           if finish - start > max_window_ms.to_int64() {
             Err("capture_window_exceeded")
+          } else if legacy {
+            Ok(
+              (
+                Some(
+                  (bench_mean(supply.map(volts)) - bench_mean(load.map(volts))).abs() *
+                  1000.0,
+                ),
+                None,
+              ),
+            )
           } else {
-            Ok((bench_mean(supply) - bench_mean(load)).abs() * 1000.0)
+            let exact = mean_mv(supply).distance(mean_mv(load))
+            Ok((exact.display(), Some(exact)))
           }
         }
         _ => Err("missing_measurement")
@@ -314,7 +336,11 @@ fn BenchMetric::measure(
         Some((window, values)) if values.length() >= 2 =>
           if window.finished_ms - window.started_ms > max_window_ms.to_int64() {
             Err("capture_window_exceeded")
+          } else if !legacy {
+            let exact = measured[source.role].1.spans[source.step]
+            Ok((exact.display(), Some(exact)))
           } else {
+            let values = values.map(volts)
             let mut low = values[0]
             let mut high = low
             for value in values {
@@ -325,24 +351,47 @@ fn BenchMetric::measure(
                 high = value
               }
             }
-            Ok((high - low) * 1000.0)
+            Ok((Some((high - low) * 1000.0), None))
           }
         _ => Err("missing_measurement")
       }
   }
-  let (value_mv, status, reason) = match result {
-    Ok(value) if !value.is_inf() && !value.is_nan() =>
-      (Some(value), if value > self.max_mv { 2 } else { 0 }, None)
-    Ok(_) => (None, 1, Some("non_finite_measurement"))
-    Err(reason) => (None, 1, Some(reason))
+  let (value_mv, exact_mv, status, reason) = match result {
+    Ok((Some(value), exact)) if value.is_finite() => {
+      let exceeded = match exact {
+        Some(v) => v.exceeds(self.max_mv)
+        None => value > self.max_mv
+      }
+      (Some(value), exact, if exceeded { 2 } else { 0 }, None)
+    }
+    Ok(_) => (None, None, 1, Some("non_finite_measurement"))
+    Err(reason) => (None, None, 1, Some(reason))
   }
-  { name: self.name, sources, value_mv, status, reason, }
+  { name: self.name, sources, value_mv, exact_mv, status, reason, }
 }
 
 ///|
 pub fn BenchPlan::evaluate(
   self : BenchPlan,
   captures : Array[BenchCapture],
+) -> BenchReport raise ScpiError {
+  self.compute(captures, false)
+}
+
+///|
+/// For byte verification of bench evidence archived before 0.29.3 only.
+pub fn BenchPlan::evaluate_legacy_archive(
+  self : BenchPlan,
+  captures : Array[BenchCapture],
+) -> BenchReport raise ScpiError {
+  self.compute(captures, true)
+}
+
+///|
+fn BenchPlan::compute(
+  self : BenchPlan,
+  captures : Array[BenchCapture],
+  legacy : Bool,
 ) -> BenchReport raise ScpiError {
   guard captures.length() == self.roles.length() else {
     raise TraceError("missing bench role capture")
@@ -354,7 +403,7 @@ pub fn BenchPlan::evaluate(
     guard capture.role == role.name else {
       raise TraceError("bench role capture order mismatch")
     }
-    let report = role.plan.evaluate(capture.trace)
+    let report = role.plan.compute(capture.trace, legacy)
     if report.identity is None ||
       report.configuration.length() != role.plan.preflight_count() - 1 ||
       report.configuration.iter().any(row => row.failure is Some(_)) {
@@ -381,7 +430,7 @@ pub fn BenchPlan::evaluate(
   }
   let measured = Map::from_array(roles.map(pair => (pair.0.role, pair)))
   let measurements = self.metrics.map(metric => {
-    metric.measure(measured, self.max_window_ms)
+    metric.measure(measured, self.max_window_ms, legacy)
   })
   let statuses = roles.map(pair => pair.1.status())
   let status = if statuses.contains(1) ||
@@ -551,7 +600,10 @@ pub fn BenchPlan::compare(
       if before.value_mv is Some(old) &&
         after.value_mv is Some(new_value) &&
         (
-          (new_value - old).abs() > metric.tolerance_mv ||
+          (match (before.exact_mv, after.exact_mv) {
+            (Some(a), Some(b)) => a.distance(b).exceeds(metric.tolerance_mv)
+            _ => (new_value - old).abs() > metric.tolerance_mv
+          }) ||
           before.status != after.status
         ) {
         metric_changes.push(

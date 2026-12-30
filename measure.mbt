@@ -19,6 +19,7 @@ pub struct Report {
   failure : String?
   priv configuration : Array[ConfigurationReading]
   priv configuration_count : Int32
+  priv spans : Map[String, Millivolts]
 }
 
 ///|
@@ -164,6 +165,8 @@ fn wave_points(
   limits : Limits,
   results : Array[Reading],
   rigol : Bool,
+  spans : Map[String, Millivolts],
+  legacy : Bool,
 ) -> Unit raise ScpiError {
   guard decode(preamble.request.mode, preamble.bytes[:]) is Line(header) &&
     decode(block.request.mode, block.bytes[:]) is Binary(payload) else {
@@ -212,13 +215,12 @@ fn wave_points(
   guard dx > 0.0 && dy != 0.0 else {
     raise MeasurementError(name + ": invalid waveform increment")
   }
-  // A conservative rounding bound selects decimal recomputation only. It
-  // never changes a limit. Include the input terms even under cancellation.
-  let scale = if limits.lower is None && limits.upper is None {
-    None
-  } else {
-    Some(WaveScale::new(dy, oy, ry, rigol, limits))
-  }
+  let scale = WaveScale::new(dy, oy, ry, rigol, limits)
+  // Per-waveform cache: at most 256 or 65536 different ADC codes.
+  let cache : Map[Int32, (Double, Bool)] = Map([])
+  let mut minimum = 65536
+  let mut maximum = -32769
+  // Only replaying historical archive bytes uses the former rounding window.
   let span = dy.abs() * 65535.0 +
     dy.abs() * ry.abs() +
     (if rigol { dy.abs() * oy.abs() } else { oy.abs() })
@@ -242,25 +244,35 @@ fn wave_points(
       }
     }
     let seconds = (index.to_double() - rx) * dx + ox
-    let value = if rigol {
-      (raw.to_double() - oy - ry) * dy
-    } else {
-      (raw.to_double() - ry) * dy + oy
-    }
-    guard !seconds.is_inf() &&
-      !value.is_inf() &&
-      !seconds.is_nan() &&
-      !value.is_nan() else {
+    guard seconds.is_finite() else {
       raise MeasurementError(name + ": waveform scaling overflow")
     }
-    let (value, passed) = if scale is Some(decimal) &&
-      (
-        (limits.lower is Some(low) && (value - low).abs() <= window) ||
-        (limits.upper is Some(high) && (value - high).abs() <= window)
-      ) {
-      decimal.resolve(raw, limits)
-    } else {
-      (value, limits.contains(value))
+    minimum = minimum.min(raw)
+    maximum = maximum.max(raw)
+    let (value, passed) = match cache.get(raw) {
+      Some(pair) => pair
+      None => {
+        let pair = if legacy {
+          let old = if rigol {
+            (raw.to_double() - oy - ry) * dy
+          } else {
+            (raw.to_double() - ry) * dy + oy
+          }
+          guard old.is_finite() else {
+            raise MeasurementError(name + ": waveform scaling overflow")
+          }
+          if (limits.lower is Some(low) && (old - low).abs() <= window) ||
+            (limits.upper is Some(high) && (old - high).abs() <= window) {
+            scale.resolve(raw, limits)
+          } else {
+            (old, limits.contains(old))
+          }
+        } else {
+          scale.resolve(raw, limits)
+        }
+        cache[raw] = pair
+        pair
+      }
     }
     results.push({
       step: name,
@@ -271,6 +283,12 @@ fn wave_points(
       passed,
     })
   }
+  // The affine offset cancels exactly, even when it dwarfs the ripple.
+  spans[name] = {
+    n: scale.gain.abs() * @bigint.BigInt::from_int(maximum - minimum),
+    exponent: scale.exponent + mv_unit(unit),
+    count: @bigint.BigInt::from_int(1),
+  }
 }
 
 ///|
@@ -278,6 +296,8 @@ fn Plan::read_steps(
   self : Plan,
   exchanges : Array[Exchange],
   readings : Array[Reading],
+  spans : Map[String, Millivolts],
+  legacy : Bool,
 ) -> Unit raise ScpiError {
   let mut index = 1 + self.configuration_checks.length()
   for item in self.steps {
@@ -331,6 +351,8 @@ fn Plan::read_steps(
           limits,
           readings,
           self.profile is Some(Rigol),
+          spans,
+          legacy,
         )
         index += 2
       }
@@ -341,7 +363,26 @@ fn Plan::read_steps(
 ///|
 /// Evaluate the trace with no dependency on the instrument or the operating system.
 pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
+  self.compute(trace, false)
+}
+
+///|
+/// For byte verification of reports archived before 0.29.3 only.
+pub fn Plan::evaluate_legacy_archive(
+  self : Plan,
+  trace : Trace,
+) -> Report raise ScpiError {
+  self.compute(trace, true)
+}
+
+///|
+fn Plan::compute(
+  self : Plan,
+  trace : Trace,
+  legacy : Bool,
+) -> Report raise ScpiError {
   self.verify_trace(trace)
+  let spans = Map([])
   let readings = []
   let configuration = []
   let mut identity = None
@@ -357,7 +398,7 @@ pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
         configuration.push(reading)
         reading.require_match()
       }
-      self.read_steps(trace.exchanges, readings)
+      self.read_steps(trace.exchanges, readings, spans, legacy)
     }
     trace.failure
   } catch {
@@ -369,6 +410,7 @@ pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
     readings,
     failure,
     configuration,
+    spans,
     configuration_count: self.configuration_checks.length(),
   }
 }

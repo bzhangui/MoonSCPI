@@ -382,11 +382,12 @@ test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
 """)
-        # Exercise all waveform limits through the installed public interface.
-        wave_tests = (ROOT / "waveform_limits_test.mbt").read_text(encoding="utf-8")
-        (consumer / "waveform_wbtest.mbt").write_text(
-            wave_tests.replace("@moonscpi.", "@scpi."), encoding="utf-8"
-        )
+        # Exercise the numeric boundaries through the installed public API.
+        for suite in ("waveform_limits", "precision", "nested_limits"):
+            cases = (ROOT / f"{suite}_test.mbt").read_text(encoding="utf-8")
+            (consumer / f"{suite}_wbtest.mbt").write_text(
+                cases.replace("@moonscpi.", "@scpi."), encoding="utf-8"
+            )
         # Compile the exact public example so imports and field accesses cannot drift.
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         examples = re.findall(r"^```moonbit\n(.*?)^```$", readme, re.M | re.S)

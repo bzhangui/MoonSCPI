@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.29.2"
+const VERSION = "0.29.3"
 
 ///|
 const HELP =

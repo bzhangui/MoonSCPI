@@ -305,6 +305,11 @@ pub fn Plan::parse(text : StringView) -> Plan raise ScpiError {
   ) catch {
     error => raise PlanError(error.to_string())
   }
+  Plan::from_tree(root)
+}
+
+///|
+fn Plan::from_tree(root : Json) -> Plan raise ScpiError {
   let fields = object(root, "plan")
   known(
     fields,

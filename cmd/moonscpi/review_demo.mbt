@@ -148,7 +148,11 @@ async fn demo_case_report(
   let trace = @scpi.Trace::parse(
     @utf8.decode(read(prefix + "trace.json", 65536)[:])[:],
   )
-  let report = plan.evaluate(trace)
+  let report = if legacy_rounding(version) {
+    plan.evaluate_legacy_archive(trace)
+  } else {
+    plan.evaluate(trace)
+  }
   guard report.status() == scenario.status &&
     trace.exchanges.length() == scenario.responses &&
     report.readings.length() == scenario.values.length() else {
