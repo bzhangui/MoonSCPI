@@ -382,6 +382,11 @@ test "handover counts retain interrupted sessions" {
   assert_eq(@scpi.series_segments(5, 5, [1,3,3,4]), [2,0,1,2])
 }
 """)
+        # Exercise all waveform limits through the installed public interface.
+        wave_tests = (ROOT / "waveform_limits_test.mbt").read_text(encoding="utf-8")
+        (consumer / "waveform_wbtest.mbt").write_text(
+            wave_tests.replace("@moonscpi.", "@scpi."), encoding="utf-8"
+        )
         # Compile the exact public example so imports and field accesses cannot drift.
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         examples = re.findall(r"^```moonbit\n(.*?)^```$", readme, re.M | re.S)
@@ -458,7 +463,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
     archive = ROOT / "_build" / "publish" / f"bzhangui-moonscpi-{version}.zip"
     required = {
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
-        "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "batch.mbt", "compare.mbt",
+        "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "decimal.mbt", "waveform_limits_test.mbt", "batch.mbt", "compare.mbt",
         "recovery_history.mbt", "recovery_history_test.mbt", "cmd/moonscpi/lot_chain.mbt",
         "scripts/chain_checks.py", "docs/lot-chain.md",
         "margin.mbt", "margin_test.mbt", "cmd/moonscpi/diagnosis.mbt",

@@ -31,6 +31,8 @@ moon run --release --target native cmd/moonscpi -- demo-verify review-output
 
 **v0.29.1 修正**　复核演示与批次时，逐条检查会话身份、故障信息、查询计数和时间顺序。非零数值下溢为零会报错。读数对比在容差边界按 Double 的最短往返十进制表示计算，5.000 V 与 5.001 V 在 0.001 V 容差内，零容差仍要求数值相等。改变波形编码或缩放约定会报告 `acquisition_changed`。使用旧版生成的对比包如果涉及这些边界，需保留原件并从原始会话重新生成对比结果。
 
+**v0.29.2 波形判定**　波形上下限均包含端点。例如原始码 120、参考码 100、增量 0.01 V、原点 4.9 V 时，结果为 5.1 V，恰好达到上限仍合格。临界点使用系数和限值的最短往返十进制表示，以整数精确比较，不放宽限值。支持通用和 Rigol 两种换算公式。[回归测试](waveform_limits_test.mbt)逐项验证 10 组参数的 2,560 个采样点，另覆盖负刻度、有符号波形和零边界。若旧归档包含受影响的临界点，请保留原始记录，用 `moonscpi replay plan.json trace.json` 重新判定并单独保存报告。旧版生成的判定和摘要可能与新结果不同。
+
 ## 构建和复现
 
 需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc3+59b6157b9`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。
