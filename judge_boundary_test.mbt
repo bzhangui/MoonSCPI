@@ -237,3 +237,31 @@ test "batch board identity, count, failure and verdict come from replay" {
     assert_false(marker_accepted(fields, 11, 19))
   }
 }
+
+///|
+test "batch verification restores the exact voltage rule of the writer" {
+  let spec =
+    #|{"name":"versioned","steps":[{"name":"scope","kind":"waveform","preamble":"WAV:PRE?","query":"WAV:DATA?","encoding":"u8","unit":"V","terminator":"lf","max":5.1}]}
+  let plan = @moonscpi.Plan::parse(spec)
+  let requests = plan.requests()
+  let trace : @moonscpi.Trace = {
+    exchanges: [
+      { request: requests[0], bytes: b"LAB,SCOPE,SN,1.0\n", },
+      { request: requests[1], bytes: b"0,0,1,1,0.01,0,0,0.01,4.9,100\n", },
+      { request: requests[2], bytes: b"#11x\n", },
+    ],
+    failure: None,
+  }
+  let original = plan.evaluate_original_archive(trace)
+  assert_eq(original.status(), 2)
+  assert_eq(original.readings[0].value, 5.1000000000000005)
+  for
+    result in [
+      plan.evaluate_legacy_archive(trace),
+      plan.evaluate_v293_archive(trace),
+      plan.evaluate(trace),
+    ] {
+    assert_eq(result.status(), 0)
+    assert_eq(result.readings[0].value, 5.1)
+  }
+}

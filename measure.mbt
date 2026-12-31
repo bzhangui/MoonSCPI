@@ -168,6 +168,7 @@ fn wave_points(
   spans : Map[String, Millivolts],
   legacy : Bool,
   old_time : Bool,
+  original~ : Bool = false,
 ) -> Unit raise ScpiError {
   guard decode(preamble.request.mode, preamble.bytes[:]) is Line(header) &&
     decode(block.request.mode, block.bytes[:]) is Binary(payload) else {
@@ -267,8 +268,11 @@ fn wave_points(
           guard old.is_finite() else {
             raise MeasurementError(name + ": waveform scaling overflow")
           }
-          if (limits.lower is Some(low) && (old - low).abs() <= window) ||
-            (limits.upper is Some(high) && (old - high).abs() <= window) {
+          if !original &&
+            (
+              (limits.lower is Some(low) && (old - low).abs() <= window) ||
+              (limits.upper is Some(high) && (old - high).abs() <= window)
+            ) {
             scale.resolve(raw, limits)
           } else {
             (old, limits.contains(old))
@@ -310,6 +314,7 @@ fn Plan::read_steps(
   spans : Map[String, Millivolts],
   legacy : Bool,
   old_time : Bool,
+  original~ : Bool = false,
 ) -> Unit raise ScpiError {
   let mut index = 1 + self.configuration_checks.length()
   for item in self.steps {
@@ -368,6 +373,7 @@ fn Plan::read_steps(
           spans,
           legacy,
           old_time,
+          original~,
         )
         index += 2
       }
@@ -382,7 +388,16 @@ pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
 }
 
 ///|
-/// For byte verification of reports archived before 0.29.3 only.
+/// Historical waveform scaling through v0.29.1, only for archive validation.
+pub fn Plan::evaluate_original_archive(
+  self : Plan,
+  trace : Trace,
+) -> Report raise ScpiError {
+  self.compute(trace, true, true, original=true)
+}
+
+///|
+/// For byte verification of v0.29.2 reports only.
 pub fn Plan::evaluate_legacy_archive(
   self : Plan,
   trace : Trace,
@@ -405,6 +420,7 @@ fn Plan::compute(
   trace : Trace,
   legacy : Bool,
   old_time : Bool,
+  original~ : Bool = false,
 ) -> Report raise ScpiError {
   self.verify_trace(trace)
   let spans = Map([])
@@ -423,7 +439,14 @@ fn Plan::compute(
         configuration.push(reading)
         reading.require_match()
       }
-      self.read_steps(trace.exchanges, readings, spans, legacy, old_time)
+      self.read_steps(
+        trace.exchanges,
+        readings,
+        spans,
+        legacy,
+        old_time,
+        original~,
+      )
     }
     trace.failure
   } catch {

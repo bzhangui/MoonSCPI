@@ -165,12 +165,15 @@ async fn demo_config_baseline(
       }
     })
     let captured = []
-    for board in batch.boards {
+    for index, board in batch.boards {
       captured.push(
         measure_board(
           plan,
           CONFIG_DEMO_PLAN,
           board,
+          source,
+          index,
+          started,
           baseline,
           CONFIG_DEMO_TIMEOUT,
         ),

@@ -273,6 +273,7 @@ pub fn Plan::configuration_at(Self, Int32, Response) -> ConfigurationReading?
 pub fn Plan::describe_requests(Self) -> @json.Json
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::evaluate_legacy_archive(Self, Trace) -> Report raise ScpiError
+pub fn Plan::evaluate_original_archive(Self, Trace) -> Report raise ScpiError
 pub fn Plan::evaluate_v293_archive(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::preflight_count(Self) -> Int32

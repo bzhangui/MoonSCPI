@@ -39,6 +39,10 @@ moon run --release --target native cmd/moonscpi -- demo-verify review-output
 
 **库调用迁移**　`Report.readings` 现为 `Array[Sample]`，保留原有字段，通常可直接使用类型推断。显式标注数组类型时请改为 `Array[@scpi.Sample]`。手工构造的 `Reading` 仍可传给 `compare_readings`。只需显示字段时可调用 `sample.to_reading()`，波形对比请保留原始 `Sample`。`moon test --target all` 覆盖独立边界用例和 480 组跨版本比较。
 
+**v0.29.5 批次归属和通信修复**　批次采集时将板号、顺序、批次开始时间、清单、计划和原始响应绑定到会话，完成标记记录每份会话的摘要。错放的会话或响应会在打包前被拒绝。旧版多板记录仍可离线复算，独立候选缺少采集时的关联记录时不能据此判定通过。CR 模式支持分片 CRLF，过长的配置错误保留原始响应并缩短诊断。使用旧证据前请阅读上文的复验导航和 docs/replay-and-compare.md。
+
+在仓库根目录构建 release 原生 CLI 后，执行 `python scripts/review_checks.py`。脚本复验 34 项独立检查、现场生成的模拟批次及 9,800 个波形点。测试仅连接本机回环地址。
+
 ## 构建和复现
 
 需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc3+59b6157b9`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。

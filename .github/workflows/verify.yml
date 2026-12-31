@@ -63,6 +63,7 @@ jobs:
       - run: moon test --release --target all --deny-warn
       - run: moon build --target all --deny-warn
       - run: moon build --release --target native --deny-warn cmd/moonscpi
+      - run: python scripts/review_checks.py
       - run: python scripts/integration.py
       - name: Enforce simulated regression gate
         shell: pwsh

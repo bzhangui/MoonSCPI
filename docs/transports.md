@@ -42,3 +42,7 @@ moonscpi instrument-run examples/meter-2000.json examples/mock-meter.json
 `python scripts/integration.py` 用独立 Python 应答器，对 10 个型号分别执行 TCP、VISA 和三种串口结束符检查，并比较离线回放与测量值。每套台架 3 块板 × 3 档电压 × 5 轮。电源、万用表、示波器、电子负载联合采集，验证压降和纹波。每站独立打包复算。`_build/demo/transport/` 下的 `transcripts.json`、`faults.json`、`proof0.zip` 至 `proof2.zip`、`tcp`、`visa`、`serial` 三个循环目录可单独复核。
 
 Windows 用命名管道模拟串口分片，Linux 使用 PTY 经过 termios。三种链路各 1,000 次独立连接，实际交换身份和读数，仅跳过轮间等待。仿真未验证物理波特率、控制线、电气干扰、真实 COM 驱动、厂商固件、实际 VISA 后端或长时间运行稳定性。
+
+## 分片和诊断
+
+在 cr 模式下，文本帧末尾的 CR 已结束响应。如果 LF 在下一次读取才到达，连接会先消耗这个可选的 LF。后续响应及二进制负载内的 CR、LF 不变。配置不匹配仍停止测量，超长错误在 trace.failure 中保留阶段和字节数。完整的配置回读仍保存在对应 exchange 的 wire_hex 中。历史长配置诊断可回放。

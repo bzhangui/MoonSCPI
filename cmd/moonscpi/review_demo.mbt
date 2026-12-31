@@ -129,11 +129,13 @@ async fn capture_demo(folder : String, scenario : DemoScenario) -> Unit {
       timeout_ms=DEMO_TIMEOUT,
     )
   })
-  archive.finish(
-    trace,
-    plan.evaluate(trace),
-    plan.requests().length(),
-    DEMO_TIMEOUT,
+  ignore(
+    archive.finish(
+      trace,
+      plan.evaluate(trace),
+      plan.requests().length(),
+      DEMO_TIMEOUT,
+    ),
   )
 }
 
@@ -148,7 +150,9 @@ async fn demo_case_report(
   let trace = @scpi.Trace::parse(
     @utf8.decode(read(prefix + "trace.json", 65536)[:])[:],
   )
-  let report = if legacy_rounding(version) {
+  let report = if legacy_rounding(version) && version != "0.29.2" {
+    plan.evaluate_original_archive(trace)
+  } else if version == "0.29.2" {
     plan.evaluate_legacy_archive(trace)
   } else if version == "0.29.3" {
     plan.evaluate_v293_archive(trace)

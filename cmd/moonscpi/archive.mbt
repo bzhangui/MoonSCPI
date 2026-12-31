@@ -63,7 +63,8 @@ async fn RunArchive::finish(
   planned : Int32,
   timeout_ms : Int32,
   mode~ : String = "capture",
-) -> Unit {
+  binding? : Json,
+) -> String {
   let json = report.to_json()
   write_artifact(
     self.directory,
@@ -72,29 +73,32 @@ async fn RunArchive::finish(
   )
   write_artifact(self.directory, "report.json", json.stringify() + "\n")
   write_artifact(self.directory, "report.csv", report.to_csv())
-  let manifest = Json::object(
-    Map([
-      ("format", Json("moonscpi-session-v1")),
-      ("tool_version", Json(VERSION)),
-      ("mode", Json(mode)),
-      ("started_unix_ms", Json(self.started_unix_ms.to_double())),
-      ("finished_unix_ms", Json(@env.now().to_double())),
-      (
-        "identity",
-        report.identity.map(value => Json(value)).unwrap_or(Json::null()),
-      ),
-      ("status", Json(report.status())),
-      (
-        "failure",
-        report.failure.map(value => Json(value)).unwrap_or(Json::null()),
-      ),
-      ("timeout_ms", Json(timeout_ms)),
-      ("queries_planned", Json(planned)),
-      ("responses_recorded", Json(trace.exchanges.length())),
-    ]),
-  )
+  let fields = Map([
+    ("format", Json("moonscpi-session-v1")),
+    ("tool_version", Json(VERSION)),
+    ("mode", Json(mode)),
+    ("started_unix_ms", Json(self.started_unix_ms.to_double())),
+    ("finished_unix_ms", Json(@env.now().to_double())),
+    (
+      "identity",
+      report.identity.map(value => Json(value)).unwrap_or(Json::null()),
+    ),
+    ("status", Json(report.status())),
+    (
+      "failure",
+      report.failure.map(value => Json(value)).unwrap_or(Json::null()),
+    ),
+    ("timeout_ms", Json(timeout_ms)),
+    ("queries_planned", Json(planned)),
+    ("responses_recorded", Json(trace.exchanges.length())),
+  ])
+  if binding is Some(link) {
+    fields["binding"] = link
+  }
+  let manifest = Json::object(fields)
   // A complete manifest is the marker that all evidence files were written.
   publish_manifest(self.directory, self.path, "session.json", manifest)
+  sha256(json_bytes(manifest)[:])
 }
 
 ///|

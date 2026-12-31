@@ -210,6 +210,7 @@ fn evidence_result(
 
 ///|
 struct VerifiedEvidence {
+  unbound_candidate : Bool
   files : Map[String, Bytes]
   manifest : EvidenceManifest
   diff_status : Int32
@@ -249,8 +250,8 @@ async fn inspect_evidence_bytes(
   let verifier = if historical {
     {
       ..input,
-      baseline: { ..input.baseline, archive_time: true, },
-      current: { ..input.current, archive_time: true, },
+      baseline: { ..input.baseline, writer: manifest.tool_version, },
+      current: { ..input.current, writer: manifest.tool_version, },
     }
   } else {
     input
@@ -277,7 +278,27 @@ async fn inspect_evidence_bytes(
       raise UsageError("unexpected evidence file: " + file.path)
     }
   }
-  { files, manifest, diff_status: status, zip_sha256: sha256(bytes[:]), }
+  // A pinned self-comparison verifies an existing reference. A separate
+  // multi-board candidate needs capture-time links to prove board ownership.
+  let unbound_candidate = input.current.batch.boards.length() > 1 &&
+    !input.current.capture_bound &&
+    manifest.files
+    .iter()
+    .any(file => {
+      if file.path.has_prefix("current/") {
+        let peer = "baseline/" + file.path[8:].to_owned()
+        files.get(peer) != files.get(file.path)
+      } else {
+        false
+      }
+    })
+  {
+    files,
+    manifest,
+    unbound_candidate,
+    diff_status: status,
+    zip_sha256: sha256(bytes[:]),
+  }
 }
 
 ///|

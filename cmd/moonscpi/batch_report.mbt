@@ -59,6 +59,11 @@ fn batch_summary(
       ("out_of_range", Json(failures)),
       ("errors", Json(errors)),
       ("boards", Json::array(results.map(BoardResult::to_json))),
+      ("capture_bound", Json(results.iter().all(row => row.capture_bound))),
+      (
+        "session_sha256",
+        Json::array(results.map(row => Json(row.session_digest))),
+      ),
     ]),
   )
 }

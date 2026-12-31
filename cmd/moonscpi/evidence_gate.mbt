@@ -131,6 +131,11 @@ async fn gate_evidence(
         "current/plan.json does not match the approved baseline plan",
       )
     }
+    if evidence.unbound_candidate && evidence.diff_status == 0 {
+      raise GatePolicyError(
+        "independent multi-board pass requires board-bound capture evidence",
+      )
+    }
     (Some(actual), reports, selected)
   } catch {
     GatePolicyError(message) => {

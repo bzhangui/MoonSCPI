@@ -86,6 +86,13 @@ pub fn Trace::parse(text : StringView) -> Trace raise ScpiError {
     Some(Null) => None
     Some(String(text)) if !text.is_empty() && text.length() <= 4096 =>
       Some(text)
+    // Older capture clients embedded the JSON-escaped SCPI text in this field.
+    // Keep the original bytes when reading those archives.
+    Some(String(text)) if text.length() <= 2 * MAX_TEXT_BYTES + 2048 &&
+      text.has_prefix("query ") &&
+      text.contains(": configuration ") &&
+      text.contains("does not match plan [stage=validate, received_bytes=") &&
+      text.has_suffix("]") => Some(text)
     _ => raise TraceError("trace failure must be null or a short diagnostic")
   }
   let exchanges = []

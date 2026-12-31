@@ -127,7 +127,7 @@ async fn assemble_job_group(
   write_artifact(directory, "batch.json", group.batch_source)
   let started = @env.now()
   let results = []
-  for board in group.batch.boards {
+  for index, board in group.batch.boards {
     let session = open_archive(
       current + "/board-" + board.id,
       baseline.plan_source,
@@ -135,8 +135,24 @@ async fn assemble_job_group(
     defer session.directory.close()
     let trace = get_trace(board)
     let report = baseline.plan.evaluate(trace)
-    session.finish(trace, report, baseline.plan.requests().length(), timeout_ms)
-    results.push(BoardResult::from_report(board.id, report))
+    let binding = board_binding(
+      board.id,
+      index,
+      started.to_double(),
+      group.batch_source,
+      baseline.plan_source,
+      trace.to_json().stringify() + "\n",
+    )
+    let digest = session.finish(
+      trace,
+      report,
+      baseline.plan.requests().length(),
+      timeout_ms,
+      binding~,
+    )
+    results.push(
+      BoardResult::from_report(board.id, report, session_digest=digest),
+    )
   }
   ignore(
     write_batch_result(

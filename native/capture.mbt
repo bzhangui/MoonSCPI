@@ -4,6 +4,7 @@ priv struct CaptureProgress {
   mut context : String
   mut stage : String
   mut received : Int32
+  mut pending_lf : Bool
 }
 
 ///|
@@ -23,10 +24,26 @@ async fn exchange(
     guard socket.read() is Some(chunk) else { break }
     progress.received += chunk.length()
     progress.stage = "decode"
+    // A CR ending the previous frame may be followed by LF in a later read.
+    // Strip at most one byte at the boundary, never inside the binary payload.
+    let chunk = if progress.pending_lf && chunk.length() > 0 {
+      progress.pending_lf = false
+      if chunk[0] == 10 {
+        chunk[1:].to_owned()
+      } else {
+        chunk
+      }
+    } else {
+      chunk
+    }
+    if chunk.length() == 0 {
+      continue
+    }
     let chunk = if request.mode is Text &&
       progress.ending == "\r" &&
       chunk.length() > 0 &&
       chunk[chunk.length() - 1] == 13 {
+      progress.pending_lf = true
       chunk[:chunk.length() - 1].to_owned() + b"\n"
     } else {
       chunk
@@ -71,6 +88,7 @@ pub async fn identify(
   let (response, _) = @aio.with_timeout(timeout_ms, () => {
     exchange(socket, { query: "*IDN?", mode: Text, }, {
       ending: endpoint.ending,
+      pending_lf: false,
       context: "query 1 *IDN?",
       stage: "write",
       received: 0,
@@ -127,6 +145,7 @@ async fn capture_on_socket(
   let mut started_ms = None
   let progress : CaptureProgress = {
     ending: endpoint.ending,
+    pending_lf: false,
     context: "connect",
     stage: "connect",
     received: 0,
@@ -232,16 +251,27 @@ async fn capture_on_socket(
         | @scpi.MeasurementError(message) => message
         error => error.to_string()
       }
-      Some(
-        progress.context +
+      let detail = progress.context +
         ": " +
         message +
         " [stage=" +
         progress.stage +
         ", received_bytes=" +
         progress.received.to_string() +
-        "]",
-      )
+        "]"
+      // The complete response is already in exchanges.
+      if detail.length() <= 4096 {
+        Some(detail)
+      } else {
+        Some(
+          progress.context +
+          ": diagnostic truncated, see raw response [stage=" +
+          progress.stage +
+          ", received_bytes=" +
+          progress.received.to_string() +
+          "]",
+        )
+      }
     }
   }
   let window : @scpi.CaptureWindow? = started_ms.map(started_ms => {

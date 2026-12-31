@@ -1,5 +1,7 @@
 ///|
 struct BoardResult {
+  capture_bound : Bool
+  session_digest : String
   id : String
   archive : String
   identity : String?
@@ -14,6 +16,9 @@ async fn measure_board(
   plan : @scpi.Plan,
   plan_source : String,
   board : @scpi.Board,
+  batch_source : String,
+  position : Int32,
+  started : UInt64,
   folder : String,
   timeout_ms : Int32,
 ) -> BoardResult {
@@ -22,12 +27,31 @@ async fn measure_board(
   defer session.directory.close()
   let trace = @runner.capture(plan, board.host, port=board.port, timeout_ms~)
   let report = plan.evaluate(trace)
-  session.finish(trace, report, plan.requests().length(), timeout_ms)
-  BoardResult::from_report(board.id, report)
+  let binding = board_binding(
+    board.id,
+    position,
+    started.to_double(),
+    batch_source,
+    plan_source,
+    trace.to_json().stringify() + "\n",
+  )
+  let digest = session.finish(
+    trace,
+    report,
+    plan.requests().length(),
+    timeout_ms,
+    binding~,
+  )
+  BoardResult::from_report(board.id, report, session_digest=digest)
 }
 
 ///|
-fn BoardResult::from_report(id : String, report : @scpi.Report) -> BoardResult {
+fn BoardResult::from_report(
+  id : String,
+  report : @scpi.Report,
+  session_digest~ : String = "",
+  capture_bound~ : Bool = true,
+) -> BoardResult {
   let mut out_of_range = 0
   for row in report.readings {
     if !row.passed {
@@ -36,6 +60,8 @@ fn BoardResult::from_report(id : String, report : @scpi.Report) -> BoardResult {
   }
   {
     id,
+    session_digest,
+    capture_bound,
     archive: "board-" + id,
     identity: report.identity,
     status: report.status(),
@@ -73,8 +99,12 @@ async fn run_batch(
   defer directory.close()
   let started = @env.now()
   let results = []
-  for board in batch.boards {
-    results.push(measure_board(plan, plan_source, board, folder, timeout_ms))
+  for index, board in batch.boards {
+    results.push(
+      measure_board(
+        plan, plan_source, board, batch_source, index, started, folder, timeout_ms,
+      ),
+    )
   }
   finish_batch(
     directory,

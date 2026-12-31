@@ -1,5 +1,5 @@
 ///|
-const VERSION = "0.29.4"
+const VERSION = "0.29.5"
 
 ///|
 const HELP =
@@ -671,11 +671,13 @@ async fn run(args : ArrayView[String]) -> Int32 {
       } else {
         let result = plan.evaluate(trace)
         if archive is Some(session) {
-          session.finish(
-            trace,
-            result,
-            plan.requests().length(),
-            options.timeout_ms,
+          ignore(
+            session.finish(
+              trace,
+              result,
+              plan.requests().length(),
+              options.timeout_ms,
+            ),
           )
         }
         report(result, options.csv)

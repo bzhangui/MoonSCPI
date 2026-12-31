@@ -466,7 +466,7 @@ def inspect_archive(compiler, version, source, *, bind_commit=False):
         "moon.mod", "moon.pkg", "LICENSE", "README.md", "framing.mbt",
         "plan.mbt", "profiles.mbt", "trace.mbt", "measure.mbt", "decimal.mbt", "waveform_limits_test.mbt", "batch.mbt", "compare.mbt",
         "recovery_history.mbt", "recovery_history_test.mbt", "cmd/moonscpi/lot_chain.mbt",
-        "scripts/chain_checks.py", "docs/lot-chain.md",
+        "scripts/review_checks.py", "scripts/review_cases.zip", "scripts/chain_checks.py", "docs/lot-chain.md",
         "margin.mbt", "margin_test.mbt", "cmd/moonscpi/diagnosis.mbt",
         "scripts/diagnosis_checks.py", "docs/diagnosis.md",
         "confirmation.mbt", "confirmation_test.mbt", "cmd/moonscpi/confirmation.mbt",
