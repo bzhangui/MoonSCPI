@@ -14,7 +14,7 @@ import zipfile
 from decimal import Decimal as D, getcontext
 from pathlib import Path
 from random import Random
-from integration import call_batch, call
+from integration import call_batch, call, find_binary
 
 
 def dump(path, value):
@@ -341,13 +341,7 @@ def captures(exe, a):
 
 
 def main():
-    exe = (
-        Path(sys.argv[1]).resolve()
-        if len(sys.argv) > 1
-        else Path(__file__).resolve().parents[1]
-        / "_build/native/release/build/cmd/moonscpi"
-        / ("moonscpi.exe" if sys.platform == "win32" else "moonscpi")
-    )
+    exe = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else find_binary()
     with tempfile.TemporaryDirectory(prefix="moonscpi-boundary-") as tmp:
         root = Path(tmp)
         source = root / "fixtures"
