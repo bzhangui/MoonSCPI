@@ -13,6 +13,7 @@ fn rail_report(
   meter_hex : String,
   preamble_hex : String,
   block_hex : String,
+  archived~ : Bool = false,
 ) -> @moonscpi.BenchReport raise {
   let supply =
     $|{"role":"supply","trace":{"format":"moonscpi-trace-v1","exchanges":[{"query":"*IDN?","mode":"text","wire_hex":"4d6f6f6e534350492c53696d5053552c44454d4f2c312e300a"},{"query":"OUTP?","mode":"text","wire_hex":"310a"},{"query":"MEAS:VOLT?","mode":"text","wire_hex":"\{supply_hex}"}],"failure":null},"window":{"started_ms":2,"finished_ms":2}}
@@ -20,11 +21,16 @@ fn rail_report(
     $|{"role":"meter","trace":{"format":"moonscpi-trace-v1","exchanges":[{"query":"*IDN?","mode":"text","wire_hex":"4d6f6f6e534350492c53696d444d4d2c44454d4f2c312e300a"},{"query":"CONF?","mode":"text","wire_hex":"564f4c543a44430a"},{"query":"RANG?","mode":"text","wire_hex":"31300a"},{"query":"FETC?","mode":"text","wire_hex":"\{meter_hex}"}],"failure":null},"window":{"started_ms":2,"finished_ms":2}}
   let scope =
     $|{"role":"scope","trace":{"format":"moonscpi-trace-v1","exchanges":[{"query":"*IDN?","mode":"text","wire_hex":"4d6f6f6e534350492c53696d53636f70652c44454d4f2c312e300a"},{"query":"WAV:FORM?","mode":"text","wire_hex":"425954450a"},{"query":"WAV:PRE?","mode":"text","wire_hex":"\{preamble_hex}"},{"query":"WAV:DATA?","mode":"block-lf","wire_hex":"\{block_hex}"}],"failure":null},"window":{"started_ms":2,"finished_ms":3}}
-  p.evaluate([
+  let captures = [
     @moonscpi.BenchCapture::parse(supply),
     @moonscpi.BenchCapture::parse(meter),
     @moonscpi.BenchCapture::parse(scope),
-  ])
+  ]
+  if archived {
+    p.evaluate_legacy_archive(captures)
+  } else {
+    p.evaluate(captures)
+  }
 }
 
 ///|
@@ -187,4 +193,41 @@ test "unchanged capture should compare stable under two passing limits" {
     @moonscpi.Tolerances::exact(),
   )
   assert_eq(diff.stable, 5)
+}
+
+///|
+test "480 bench gates across both old and current calculation modes" {
+  let plan = audit_plan()
+  fn reports(archived : Bool) -> Array[@moonscpi.BenchReport] raise {
+    let results = []
+    for drop in 0..<=50 {
+      let mut digits = ""
+      for c in (5000 - drop).to_string() {
+        digits = digits + "3" + c.to_string()
+      }
+      let readings = digits + "2c" + digits + "2c" + digits + "0a"
+      results.push(
+        rail_report(
+          plan,
+          "352e3030300a",
+          readings,
+          "302c302c322c312c302e3030312c302c302c302e30312c302c3130300a",
+          "23313264670a",
+          archived~,
+        ),
+      )
+    }
+    results
+  }
+  let sets = [reports(true), reports(false)]
+  for before in sets {
+    for after in sets {
+      for i in 0..<40 {
+        for delta in [9, 10, 11] {
+          let (status, _) = plan.compare(before[i], after[i + delta])
+          assert_eq(status, if delta > 10 { 2 } else { 0 })
+        }
+      }
+    }
+  }
 }

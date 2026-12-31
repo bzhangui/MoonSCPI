@@ -383,7 +383,7 @@ test "handover counts retain interrupted sessions" {
 }
 """)
         # Exercise the numeric boundaries through the installed public API.
-        for suite in ("waveform_limits", "precision", "nested_limits"):
+        for suite in ("waveform_limits", "precision", "nested_limits", "judge_boundary"):
             cases = (ROOT / f"{suite}_test.mbt").read_text(encoding="utf-8")
             (consumer / f"{suite}_wbtest.mbt").write_text(
                 cases.replace("@moonscpi.", "@scpi."), encoding="utf-8"

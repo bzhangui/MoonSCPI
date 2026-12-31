@@ -15,7 +15,7 @@ pub(all) struct Reading {
 pub struct Report {
   plan : String
   identity : String?
-  readings : Array[Reading]
+  readings : Array[Sample]
   failure : String?
   priv configuration : Array[ConfigurationReading]
   priv configuration_count : Int32
@@ -163,10 +163,11 @@ fn wave_points(
   name : String,
   unit : String,
   limits : Limits,
-  results : Array[Reading],
+  results : Array[Sample],
   rigol : Bool,
   spans : Map[String, Millivolts],
   legacy : Bool,
+  old_time : Bool,
 ) -> Unit raise ScpiError {
   guard decode(preamble.request.mode, preamble.bytes[:]) is Line(header) &&
     decode(block.request.mode, block.bytes[:]) is Binary(payload) else {
@@ -215,6 +216,7 @@ fn wave_points(
   guard dx > 0.0 && dy != 0.0 else {
     raise MeasurementError(name + ": invalid waveform increment")
   }
+  let axis = TimeAxis::new(dx, ox, rx)
   let scale = WaveScale::new(dy, oy, ry, rigol, limits)
   // Per-waveform cache: at most 256 or 65536 different ADC codes.
   let cache : Map[Int32, (Double, Bool)] = Map([])
@@ -243,7 +245,11 @@ fn wave_points(
         }
       }
     }
-    let seconds = (index.to_double() - rx) * dx + ox
+    let seconds = if old_time {
+      (index.to_double() - rx) * dx + ox
+    } else {
+      axis.seconds(index)
+    }
     guard seconds.is_finite() else {
       raise MeasurementError(name + ": waveform scaling overflow")
     }
@@ -278,6 +284,11 @@ fn wave_points(
       step: name,
       index,
       seconds: Some(seconds),
+      axis: if old_time {
+        None
+      } else {
+        Some(axis)
+      },
       value,
       unit,
       passed,
@@ -295,9 +306,10 @@ fn wave_points(
 fn Plan::read_steps(
   self : Plan,
   exchanges : Array[Exchange],
-  readings : Array[Reading],
+  readings : Array[Sample],
   spans : Map[String, Millivolts],
   legacy : Bool,
+  old_time : Bool,
 ) -> Unit raise ScpiError {
   let mut index = 1 + self.configuration_checks.length()
   for item in self.steps {
@@ -313,6 +325,7 @@ fn Plan::read_steps(
             step: name,
             index: sample,
             seconds: None,
+            axis: None,
             value,
             unit,
             passed: limits.contains(value),
@@ -331,6 +344,7 @@ fn Plan::read_steps(
             step: name,
             index: sample,
             seconds: None,
+            axis: None,
             value,
             unit,
             passed: limits.contains(value),
@@ -353,6 +367,7 @@ fn Plan::read_steps(
           self.profile is Some(Rigol),
           spans,
           legacy,
+          old_time,
         )
         index += 2
       }
@@ -363,7 +378,7 @@ fn Plan::read_steps(
 ///|
 /// Evaluate the trace with no dependency on the instrument or the operating system.
 pub fn Plan::evaluate(self : Plan, trace : Trace) -> Report raise ScpiError {
-  self.compute(trace, false)
+  self.compute(trace, false, false)
 }
 
 ///|
@@ -372,7 +387,16 @@ pub fn Plan::evaluate_legacy_archive(
   self : Plan,
   trace : Trace,
 ) -> Report raise ScpiError {
-  self.compute(trace, true)
+  self.compute(trace, true, true)
+}
+
+///|
+/// Verify a v0.29.3 archive using its historical display time only.
+pub fn Plan::evaluate_v293_archive(
+  self : Plan,
+  trace : Trace,
+) -> Report raise ScpiError {
+  self.compute(trace, false, true)
 }
 
 ///|
@@ -380,6 +404,7 @@ fn Plan::compute(
   self : Plan,
   trace : Trace,
   legacy : Bool,
+  old_time : Bool,
 ) -> Report raise ScpiError {
   self.verify_trace(trace)
   let spans = Map([])
@@ -398,7 +423,7 @@ fn Plan::compute(
         configuration.push(reading)
         reading.require_match()
       }
-      self.read_steps(trace.exchanges, readings, spans, legacy)
+      self.read_steps(trace.exchanges, readings, spans, legacy, old_time)
     }
     trace.failure
   } catch {

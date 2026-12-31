@@ -254,7 +254,7 @@ pub fn BenchPlan::bind(
 }
 
 ///|
-fn volts(row : Reading) -> Double {
+fn volts(row : Sample) -> Double {
   if row.unit == "mV" {
     row.value / 1000.0
   } else {
@@ -266,7 +266,7 @@ fn volts(row : Reading) -> Double {
 fn bench_voltages(
   source : BenchInput,
   measured : Map[String, (BenchCapture, Report)],
-) -> (CaptureWindow, Array[Reading])? {
+) -> (CaptureWindow, Array[Sample])? {
   guard measured.get(source.role) is Some((capture, report)) &&
     capture.window is Some(window) &&
     report.status() != 1 else {
@@ -375,7 +375,7 @@ pub fn BenchPlan::evaluate(
   self : BenchPlan,
   captures : Array[BenchCapture],
 ) -> BenchReport raise ScpiError {
-  self.compute(captures, false)
+  self.compute(captures, false, false)
 }
 
 ///|
@@ -384,7 +384,16 @@ pub fn BenchPlan::evaluate_legacy_archive(
   self : BenchPlan,
   captures : Array[BenchCapture],
 ) -> BenchReport raise ScpiError {
-  self.compute(captures, true)
+  self.compute(captures, true, true)
+}
+
+///|
+/// Verify a v0.29.3 archive using its historical display time only.
+pub fn BenchPlan::evaluate_v293_archive(
+  self : BenchPlan,
+  captures : Array[BenchCapture],
+) -> BenchReport raise ScpiError {
+  self.compute(captures, false, true)
 }
 
 ///|
@@ -392,6 +401,7 @@ fn BenchPlan::compute(
   self : BenchPlan,
   captures : Array[BenchCapture],
   legacy : Bool,
+  old_time : Bool,
 ) -> BenchReport raise ScpiError {
   guard captures.length() == self.roles.length() else {
     raise TraceError("missing bench role capture")
@@ -403,7 +413,7 @@ fn BenchPlan::compute(
     guard capture.role == role.name else {
       raise TraceError("bench role capture order mismatch")
     }
-    let report = role.plan.compute(capture.trace, legacy)
+    let report = role.plan.compute(capture.trace, legacy, old_time)
     if report.identity is None ||
       report.configuration.length() != role.plan.preflight_count() - 1 ||
       report.configuration.iter().any(row => row.failure is Some(_)) {
@@ -561,6 +571,19 @@ pub fn BenchPlan::compare(
       raise TraceError("bench report does not match the comparison plan")
     }
   }
+  // Archive verification above the library boundary checks the old bytes.
+  // Never use a rounded legacy value in a new tolerance decision.
+  fn current_precision(r : BenchReport) -> BenchReport raise ScpiError {
+    if r.measurements
+      .iter()
+      .any(m => m.value_mv is Some(_) && m.exact_mv is None) {
+      self.evaluate(r.roles.map(pair => pair.0))
+    } else {
+      r
+    }
+  }
+  let baseline = current_precision(baseline)
+  let current = current_precision(current)
   let configuration = []
   for index, role in self.roles {
     let before = baseline.roles[index].1
@@ -602,7 +625,8 @@ pub fn BenchPlan::compare(
         (
           (match (before.exact_mv, after.exact_mv) {
             (Some(a), Some(b)) => a.distance(b).exceeds(metric.tolerance_mv)
-            _ => (new_value - old).abs() > metric.tolerance_mv
+            _ =>
+              raise TraceError("missing exact measurement for bench comparison")
           }) ||
           before.status != after.status
         ) {

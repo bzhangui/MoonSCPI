@@ -63,3 +63,23 @@ test "reference requires equal sizes and finite differences" {
     assert_true(result is Err(_))
   }
 }
+
+///|
+test "screen preflight rejects signed underflow in every numeric field" {
+  for
+    key in [
+      "target_mv", "max_bias_mv", "max_shift_mv", "max_mean_delta_mv", "max_peak_delta_mv",
+      "max_noise_increase_mv",
+    ] {
+    for raw in ["1e-450", "-1e-450"] {
+      let data =
+        #|{"target_mv":20,"max_bias_mv":2,"max_shift_mv":1,"max_mean_delta_mv":2,"max_peak_delta_mv":3,"max_noise_increase_mv":1}
+      guard @json.parse(data) is Object(fields) else { fail("invalid fixture") }
+      fields[key] = @json.parse(raw[:], preserve_number_repr=true)
+      let result = Ok(@moonscpi.ScreenLimits::parse(Json::object(fields))) catch {
+        e => Err(e)
+      }
+      assert_true(result is Err(_))
+    }
+  }
+}

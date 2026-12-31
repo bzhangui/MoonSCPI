@@ -22,6 +22,7 @@ fn lot_setup(
   let raw = @json.parse(
     @utf8.decode(plan_bytes[:], ignore_bom=true)[:],
     reject_duplicate_keys=true,
+    preserve_number_repr=true,
   )
   let plan = screen_plan(raw)
   guard !plan.windows.is_empty() &&

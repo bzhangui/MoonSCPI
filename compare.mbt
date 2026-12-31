@@ -64,7 +64,7 @@ pub fn ReadingsDiff::to_json(self : ReadingsDiff) -> Json {
 }
 
 ///|
-fn reading_value(reading : Reading) -> Json {
+fn reading_value(reading : Sample) -> Json {
   Json::object(
     Map([
       ("unit", Json(reading.unit)),
@@ -80,8 +80,8 @@ fn ReadingsDiff::skip(
   self : ReadingsDiff,
   step : String,
   index : Int32,
-  before : Reading?,
-  after : Reading?,
+  before : Sample?,
+  after : Sample?,
   reason : String,
 ) -> Unit {
   self.incomparable += 1
@@ -124,8 +124,8 @@ fn outside_tolerance(
 ///|
 fn ReadingsDiff::compare_pair(
   self : ReadingsDiff,
-  before : Reading,
-  after : Reading,
+  before : Sample,
+  after : Sample,
   tolerance : Double,
   command_difference : String?,
 ) -> Unit {
@@ -134,7 +134,7 @@ fn ReadingsDiff::compare_pair(
     Some("unit_changed")
   } else if command_difference is Some(_) {
     command_difference
-  } else if before.seconds != after.seconds {
+  } else if !before.same_time(after) {
     Some("time_changed")
   } else if delta.is_inf() || delta.is_nan() {
     Some("non_finite_delta")
@@ -228,11 +228,11 @@ fn command_difference(
 ///|
 /// Match by step and sample index. Compare numeric values only for the same query,
 /// unit and sample time. Each view must come from evaluation of its matching plan.
-pub fn Plan::compare_readings(
+pub fn[A : SampleSource, B : SampleSource] Plan::compare_readings(
   self : Plan,
   candidate : Plan,
-  baseline : ArrayView[Reading],
-  current : ArrayView[Reading],
+  baseline : ArrayView[A],
+  current : ArrayView[B],
   tolerances : Tolerances,
 ) -> ReadingsDiff {
   let changes = {
@@ -246,10 +246,12 @@ pub fn Plan::compare_readings(
   let baseline_queries = self.step_queries()
   let current_queries = candidate.step_queries()
   let remaining = Map([])
-  for row in current {
+  for item in current {
+    let row = item.as_sample()
     remaining[(row.step, row.index)] = row
   }
-  for row in baseline {
+  for item in baseline {
+    let row = item.as_sample()
     let key = (row.step, row.index)
     if remaining.get(key) is Some(after) {
       remaining.remove(key)
@@ -266,7 +268,8 @@ pub fn Plan::compare_readings(
       changes.skip(row.step, row.index, Some(row), None, "missing_current")
     }
   }
-  for row in current {
+  for item in current {
+    let row = item.as_sample()
     if remaining.contains((row.step, row.index)) {
       changes.skip(row.step, row.index, None, Some(row), "missing_baseline")
     }

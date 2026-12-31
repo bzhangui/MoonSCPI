@@ -150,6 +150,8 @@ async fn demo_case_report(
   )
   let report = if legacy_rounding(version) {
     plan.evaluate_legacy_archive(trace)
+  } else if version == "0.29.3" {
+    plan.evaluate_v293_archive(trace)
   } else {
     plan.evaluate(trace)
   }

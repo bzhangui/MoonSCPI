@@ -68,6 +68,10 @@ pub struct Batch {
   boards : Array[Board]
 }
 pub fn Batch::parse(StringView) -> Self raise ScpiError
+pub fn Batch::validate_summary(Self, Map[String, @json.Json]) -> BatchSummary raise ScpiError
+
+type BatchSummary
+pub fn BatchSummary::verify_result(Self, String, @json.Json, Map[String, @json.Json]) -> Unit raise ScpiError
 
 pub(all) struct BenchCapture {
   role : String
@@ -96,6 +100,7 @@ pub fn BenchPlan::bind(Self, StringView) -> Array[Board] raise ScpiError
 pub fn BenchPlan::compare(Self, BenchReport, BenchReport) -> (Int32, @json.Json) raise ScpiError
 pub fn BenchPlan::evaluate(Self, Array[BenchCapture]) -> BenchReport raise ScpiError
 pub fn BenchPlan::evaluate_legacy_archive(Self, Array[BenchCapture]) -> BenchReport raise ScpiError
+pub fn BenchPlan::evaluate_v293_archive(Self, Array[BenchCapture]) -> BenchReport raise ScpiError
 pub fn BenchPlan::parse(StringView) -> Self raise ScpiError
 pub fn BenchPlan::series_policy(Self, StringView) -> SeriesPolicy raise ScpiError
 
@@ -263,11 +268,12 @@ pub fn Mode::name(Self) -> String
 
 type Plan
 pub fn Plan::check_endpoint(Self, Endpoint) -> Unit raise ScpiError
-pub fn Plan::compare_readings(Self, Self, ArrayView[Reading], ArrayView[Reading], Tolerances) -> ReadingsDiff
+pub fn[A : SampleSource, B : SampleSource] Plan::compare_readings(Self, Self, ArrayView[A], ArrayView[B], Tolerances) -> ReadingsDiff
 pub fn Plan::configuration_at(Self, Int32, Response) -> ConfigurationReading?
 pub fn Plan::describe_requests(Self) -> @json.Json
 pub fn Plan::evaluate(Self, Trace) -> Report raise ScpiError
 pub fn Plan::evaluate_legacy_archive(Self, Trace) -> Report raise ScpiError
+pub fn Plan::evaluate_v293_archive(Self, Trace) -> Report raise ScpiError
 pub fn Plan::parse(StringView) -> Self raise ScpiError
 pub fn Plan::preflight_count(Self) -> Int32
 pub fn Plan::readiness(Self, Trace) -> Readiness raise ScpiError
@@ -294,6 +300,7 @@ pub(all) struct Reading {
   unit : String
   passed : Bool
 }
+pub impl SampleSource for Reading
 
 pub struct ReadingsDiff {
   mut stable : Int32
@@ -324,7 +331,7 @@ pub fn RecoveryRow::resolve(Self, String?) -> String raise ScpiError
 pub struct Report {
   plan : String
   identity : String?
-  readings : Array[Reading]
+  readings : Array[Sample]
   failure : String?
   // private fields
 }
@@ -352,6 +359,18 @@ pub struct RetestTask {
   review_slots : Array[Int32]
 }
 pub fn RetestTask::outcome(Self, String) -> String raise ScpiError
+
+pub struct Sample {
+  step : String
+  index : Int32
+  seconds : Double?
+  value : Double
+  unit : String
+  passed : Bool
+  // private fields
+}
+pub fn Sample::to_reading(Self) -> Reading
+pub impl SampleSource for Sample
 
 pub struct ScreenDelta {
   mean_mv : Double
@@ -465,3 +484,6 @@ pub fn Trace::to_json(Self) -> @json.Json
 // Type aliases
 
 // Traits
+pub trait SampleSource {
+  fn as_sample(Self) -> Sample
+}

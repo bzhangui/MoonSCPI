@@ -70,6 +70,8 @@ fn bench_read_proof(data : Bytes) -> BenchProof raise {
   }
   let report = if legacy_rounding(manifest.tool_version) {
     plan.evaluate_legacy_archive(captures)
+  } else if manifest.tool_version == "0.29.3" {
+    plan.evaluate_v293_archive(captures)
   } else {
     plan.evaluate(captures)
   }

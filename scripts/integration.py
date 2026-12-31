@@ -506,6 +506,10 @@ def check_batch_replay(binary, root, source, expected):
     (recorded / "board-002" / "report.json").write_text("{}", encoding="utf-8")
     stale = dict(expected, status=0, passed=3)
     (recorded / "summary.json").write_text(json.dumps(stale), encoding="utf-8")
+    rejected = root / "contradictory-summary"
+    result = call(binary, "batch-replay", recorded, rejected, status=1)
+    assert "inconsistent batch totals" in result.stderr and not (rejected / "summary.json").exists()
+    shutil.copyfile(source / "summary.json", recorded / "summary.json")
     output = root / "replayed"
     result = call(binary, "batch-replay", recorded, output, status=1)
     summary = json.loads(result.stdout)
@@ -574,6 +578,47 @@ def read_diff(binary, before, after, output, status, *flags):
     for row, detail in zip(summary["boards"], details, strict=True):
         assert (row["id"], row["status"]) == (detail["id"], detail["status"])
     return summary, details
+
+
+def check_time_gates(binary, root):
+    """Build real batch ZIPs; compare the exact decimal axes through the gate."""
+    plan = ROOT / "examples/scope.json"
+    batches = {}
+    for key, axis in {
+        "a": "1e-6,0,-1", "b": "1e-6,0.000001,0", "d": "1e-6,0.001,999",
+        "g": "1e-9,1798600000,0", "h": "2e-9,1798600000,0",
+        "i": "1e-9,1798600000,1", "j": "1e-9,1798600000,0",
+    }.items():
+        header = f"0,0,16,1,{axis},0.01,0,100\n".encode()
+        wire = [SCOPE[0], (SCOPE[1][0], header),
+                (SCOPE[2][0], b"#216" + bytes(range(100, 116)) + b"\n")]
+        batches[key], _ = call_batch(binary, root, plan, [wire], 0, "time-" + key)
+
+    def pack(a, b):
+        path = root / f"time-{a}{b}.zip"
+        call(binary, "bundle", batches[a], batches[b], path)
+        result = json.loads(call(binary, "bundle-verify", path).stdout)
+        return path, result
+
+    pins = {a: pack(a, a)[1]["baseline_sha256"] for a in "abg"}
+    for a, b, status in [("a", "b", 0), ("b", "d", 0), ("g", "h", 1),
+                         ("g", "i", 1), ("g", "j", 0)]:
+        path, result = pack(a, b)
+        assert result["diff_status"] == status
+        gate = call(binary, "bundle-gate", path, "--baseline-sha256", pins[a],
+                    "--junit", path.with_suffix(".xml"), status=status)
+        assert json.loads(gate.stdout)["errors"] == status
+    print("PASS time gates: equivalent axes, sub-ULP interval and trigger differences")
+
+
+def check_numeric_inputs(binary, root):
+    for i, (literal, status) in enumerate([("0", 0), ("-1", 1), ("-1e-450", 1), ("1e-450", 1)]):
+        plan = json.loads((ROOT / "examples/interval.json").read_bytes())
+        plan["limits"]["drop"]["max_bias_mv"] = "probe"
+        file = root / f"screen-number-{i}.json"
+        file.write_text(json.dumps(plan).replace('"probe"', literal), encoding="utf-8")
+        call(binary, "screen-order", file, status=status)
+    print("PASS numeric screening: zero, negative and signed underflows")
 
 
 def check_batch_diff(binary, artifacts, root):
@@ -961,9 +1006,14 @@ def check_baseline_catalog(binary, root, source, reports, tolerance):
     check(updated_zip, "updated-approved", updated_entry, 0, config=extended_catalog)
     check(regular_zip, "old-still-approved", regular, 0, config=extended_catalog)
     # Cached identities cannot hide a firmware change in the original response.
+    accurate = (updated / "summary.json").read_bytes()
     for row in summary["boards"]:
         row["identity"] = "MoonSCPI,SimPSU,0003,1.0"
     (updated / "summary.json").write_bytes(json.dumps(summary, ensure_ascii=False).encode("utf-8"))
+    rejected = root / "stale-identity.zip"
+    error = call(binary, "bundle", source, updated, rejected, status=1)
+    assert "inconsistent batch summary" in error.stderr and not rejected.exists()
+    (updated / "summary.json").write_bytes(accurate)
     check(bundle(source, updated, "updated"), "updated", regular, 1,
           diagnostic="MoonSCPI/SimPSU firmware 2.0")
     mixed, _ = call_batch(binary, root, plan, [POWER, new_firmware, POWER], 0, "catalog mixed", ids=ids)
@@ -1574,6 +1624,8 @@ def main():
         check_keysight_profile(binary, args.artifacts, root)
         check_batch(binary, args.artifacts, root)
         check_batch_preflight(binary, root)
+        check_time_gates(binary, root)
+        check_numeric_inputs(binary, root)
         check_batch_diff(binary, args.artifacts, root)
         check_evidence_bundle(binary, args.artifacts, root)
         check_regression_gate(binary, args.artifacts, root)

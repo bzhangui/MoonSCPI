@@ -17,7 +17,7 @@ fn mv_unit(unit : String) -> Int32 {
 }
 
 ///|
-fn mean_mv(rows : Array[Reading]) -> Millivolts {
+fn mean_mv(rows : Array[Sample]) -> Millivolts {
   let mut sum = @bigint.BigInt::from_int(0)
   let mut exponent = 0
   for row in rows {

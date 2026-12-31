@@ -35,6 +35,10 @@ moon run --release --target native cmd/moonscpi -- demo-verify review-output
 
 **v0.29.3 联动读数与容差**　压降按 V、mV 统一单位后比较两组均值，保留各自的样本数。纹波由原始码跨度和增量计算，直流偏置不影响峰峰值。按输入 Double 的最短往返十进制值进行整数运算，显示值才转换为 Double。例如 5.001 V 和 4,951 mV 的压降为 50 mV，上限 50 mV 时通过；从 20 mV 变到 30 mV，在 10 mV 容差内。仅修改合格限值不会改变波形电压。单机、联动和矩阵计划均拒绝下溢为零的非零限值。旧版演示和联动归档按记录的版本复核，重新测量请使用新版。运行 `moon test --target all` 可复现上述边界测试。
 
+**v0.29.4 时间轴与证据校验**　波形按十进制首点与步长逐点比较，等价的触发参数可对齐。即使大时间原点下显示的秒数相同，采样间隔或触发位置的真实变化也会报告 `time_changed`。历史证据先按原版本核对，再按当前规则从原始数据重算门禁。连续采集和筛查拒绝非零下溢。批次汇总、会话与原始响应不一致时拒绝回放、对比和打包。
+
+**库调用迁移**　`Report.readings` 现为 `Array[Sample]`，保留原有字段，通常可直接使用类型推断。显式标注数组类型时请改为 `Array[@scpi.Sample]`。手工构造的 `Reading` 仍可传给 `compare_readings`。只需显示字段时可调用 `sample.to_reading()`，波形对比请保留原始 `Sample`。`moon test --target all` 覆盖独立边界用例和 480 组跨版本比较。
+
 ## 构建和复现
 
 需要 [MoonBit 工具链](https://www.moonbitlang.com/download/)，基准版本为 `moonc v1.0.0-rc3+59b6157b9`。原生构建在 Windows 使用 MSVC 或 clang-cl，在 Linux 使用 GCC 或 Clang。模拟联调脚本使用 Python 3.10 或更新版本的标准库。

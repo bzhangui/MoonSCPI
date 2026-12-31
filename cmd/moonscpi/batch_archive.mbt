@@ -3,6 +3,8 @@ struct BatchArchive {
   read : async (String, Int32) -> String
   plan : @scpi.Plan
   plan_source : String
+  archive_time : Bool
+  summary : @scpi.BatchSummary
   batch : @scpi.Batch
   batch_source : String
   mode : String
@@ -58,24 +60,16 @@ async fn BatchArchive::load_from(
     marker.get("timeout_ms") is Some(Number(timeout, repr=_)) &&
     timeout >= 1.0 &&
     timeout <= 60000.0 &&
-    timeout.to_int().to_double() == timeout &&
-    marker.get("boards") is Some(Array(rows)) &&
-    rows.length() == batch.boards.length() else {
+    timeout.to_int().to_double() == timeout else {
     raise UsageError("batch completion marker does not match " + path)
   }
-  for index, board in batch.boards {
-    guard rows[index] is Object(row) &&
-      row.get("id") is Some(String(id)) &&
-      id == board.id &&
-      row.get("archive") is Some(String(archive)) &&
-      archive == "board-" + id else {
-      raise UsageError(
-        "batch completion marker does not match board " + board.id,
-      )
-    }
+  let summary = batch.validate_summary(marker) catch {
+    e => raise UsageError(e.message() + ": " + path)
   }
   {
     read,
+    archive_time: false,
+    summary,
     plan,
     plan_source,
     batch,
@@ -106,7 +100,11 @@ async fn BatchArchive::read_session(
   }
   let data = (self.read)(folder + "/trace.json", 12582912)
   let trace = @scpi.Trace::parse(data[:])
-  let report = self.plan.evaluate(trace)
+  let report = if self.archive_time {
+    self.plan.evaluate_v293_archive(trace)
+  } else {
+    self.plan.evaluate(trace)
+  }
   verify_session(
     session,
     marker,
@@ -117,6 +115,13 @@ async fn BatchArchive::read_session(
     recorded=trace.exchanges.length(),
     timeout_ms=self.timeout_ms,
   )
+  self.summary.verify_result(
+    board.id,
+    BoardResult::from_report(board.id, report).to_json(),
+    session,
+  ) catch {
+    e => raise UsageError(e.message())
+  }
   (trace, report)
 }
 

@@ -46,3 +46,5 @@ moonscpi bench-gate baseline.zip attempt-2.zip --baseline-sha256 APPROVED_SHA256
 采集故障保留其他仪器已完成的读数。复测重新执行整组并归档新证据，记录前次证据 SHA-256，跨仪器指标从新一轮的原始响应计算。移动 ZIP 后仍可离线校验并重算。配合 `--previous` 可验证两次尝试的关联。
 
 `bench-run`、`bench-retest` 和 `bench-gate` 的退出码为 0（通过）、1（证据不足、配置变化或错误）、2（测量回归）。`bench-verify` 验证 ZIP 和派生报告，成功时返回 0，采集判定保存在 JSON 的 `report.status`。门禁检查批准基线的完整 ZIP 哈希、同一计划、各角色身份与已记录的配置，再比较测量指标。CI 的 `moonscpi-review-*` 产物保留 `demo/multi-bench/` 及门禁 JUnit。
+
+v0.29.4 会先按原版本验证历史 ZIP 的报告字节。联动门禁统一用原始采集重新计算压降和纹波，避免历史浮点显示值造成端点误报。例如旧基线 20 mV 和新采集 30 mV 在 10 mV 容差内，31 mV 会触发回归。归档原件与批准指纹保持不变。

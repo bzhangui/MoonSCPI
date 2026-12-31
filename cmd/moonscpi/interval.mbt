@@ -165,6 +165,7 @@ async fn interval_plan(file : String, pin : String?) -> (ScreenPlan, String) {
     @json.parse(
       @utf8.decode(bytes[:], ignore_bom=true)[:],
       reject_duplicate_keys=true,
+      preserve_number_repr=true,
     ),
   )
   guard !plan.windows.is_empty() else {

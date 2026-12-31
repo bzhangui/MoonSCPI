@@ -242,16 +242,36 @@ async fn inspect_evidence_bytes(
     current: reader.load_batch("current"),
     tolerances: @scpi.Tolerances::parse(tolerance_text[:]),
   }
-  let (status, summary) = input.compute(
+  // Verify the archived comparison byte-for-byte using the writer's time
+  // arithmetic. Only a fresh comparison may drive a current gate.
+  let historical = manifest.tool_version == "0.29.3" ||
+    legacy_rounding(manifest.tool_version)
+  let verifier = if historical {
+    {
+      ..input,
+      baseline: { ..input.baseline, archive_time: true, },
+      current: { ..input.current, archive_time: true, },
+    }
+  } else {
+    input
+  }
+  let (recorded, summary) = verifier.compute(
     "baseline",
     "current",
     manifest.tool_version,
     (file, report) => {
       reader.match_report("comparison/" + file, report)
-      emit(file, report)
+      if !historical {
+        emit(file, report)
+      }
     },
   )
   reader.match_report("comparison/summary.json", summary)
+  let status = if historical {
+    input.compute("baseline", "current", VERSION, emit).0
+  } else {
+    recorded
+  }
   for file in manifest.files {
     guard reader.visited.contains(file.path) else {
       raise UsageError("unexpected evidence file: " + file.path)

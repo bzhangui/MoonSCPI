@@ -74,7 +74,11 @@ pub fn BenchPlan::series_policy(
   self : BenchPlan,
   text : StringView,
 ) -> SeriesPolicy raise ScpiError {
-  let raw = @json.parse(text, reject_duplicate_keys=true) catch {
+  let raw = @json.parse(
+    text,
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     e => raise PlanError(e.to_string())
   }
   let root = object(raw, "series")

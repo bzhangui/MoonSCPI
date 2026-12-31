@@ -1,7 +1,7 @@
 ///|
 /// The demo validates the five scope samples before rendering. Use integer
 /// coordinates so different native backends produce the same evidence bytes.
-fn demo_wave(readings : Array[@scpi.Reading]) -> String {
+fn demo_wave(readings : Array[@scpi.Sample]) -> String {
   let points = []
   let marks = StringBuilder()
   for i, sample in readings {

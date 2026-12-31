@@ -117,14 +117,22 @@ fn ScreenPlan::index_format(self : ScreenPlan) -> String {
 ///|
 /// Index local report digests for operator approval. Full replay happens on every decision.
 async fn screen_index(root : String, file : String, target : String) -> Int32 {
-  let value = @json.parse(read_text(file, 65536)[:], reject_duplicate_keys=true)
+  let value = @json.parse(
+    read_text(file, 65536)[:],
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  )
   let plan = screen_plan(value)
   plan.check_slots(root)
   let pins = Map([])
   for i, board in plan.boards {
     let slot = plan.slot(i)
     let bytes = read_bytes(root + "/" + slot + "/report.json", 16777216)
-    guard @json.parse(@utf8.decode(bytes[:])[:], reject_duplicate_keys=true)
+    guard @json.parse(
+        @utf8.decode(bytes[:])[:],
+        reject_duplicate_keys=true,
+        preserve_number_repr=true,
+      )
       is Object(report) &&
       report.get("board") == Some(Json(board)) else {
       raise UsageError("wrong board in " + slot)
@@ -361,7 +369,11 @@ async fn replay_screen(
     raise UsageError("screen index SHA-256 mismatch")
   }
   let f = job_fields(
-    @json.parse(@utf8.decode(bytes[:])[:], reject_duplicate_keys=true),
+    @json.parse(
+      @utf8.decode(bytes[:])[:],
+      reject_duplicate_keys=true,
+      preserve_number_repr=true,
+    ),
     ["format", "plan", "reports"],
     "screen index",
   )
